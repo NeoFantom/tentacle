@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.8.0",
       "en": [
         "Turn on “Share SMS with the computer” to let your computer find text messages on the phone, including older ones such as a missed filing code; payment messages stay hidden.",
         "Notification sharing now reconnects by itself after battery-saving modes cut it off, and the computer warns you when it has stopped receiving notifications."
