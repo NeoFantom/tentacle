@@ -16,6 +16,12 @@ OFF_MESSAGE = (
     'with the computer" and grant notification access.'
 )
 UPDATE_MESSAGE = "Update the phone app to read phone notifications."
+STALE_AFTER_MS = 6 * 3_600_000
+DISCONNECTED_WARNING = (
+    "Warning: the phone's notification listener is not connected, so new notifications are "
+    "not being recorded. Open the Tentacle app on the phone to reconnect it; if this keeps "
+    "happening, turn notification access off and on again and exempt Tentacle from battery saving."
+)
 _DURATION = re.compile(r"(\d+)([smhdw])\Z")
 
 
@@ -71,10 +77,30 @@ class Batch:
     notifications: tuple[Notification, ...]
     now_ms: int
     enabled: bool
+    # Optional listener health; None when the phone app does not report it.
+    listener_connected: bool | None = None
+    last_capture_ms: int | None = None
 
     def to_dict(self) -> dict:
-        return {"notifications": [item.to_dict() for item in self.notifications],
-                "now_ms": self.now_ms, "enabled": self.enabled}
+        result = {"notifications": [item.to_dict() for item in self.notifications],
+                  "now_ms": self.now_ms, "enabled": self.enabled}
+        if self.listener_connected is not None:
+            result["listener_connected"] = self.listener_connected
+        if self.last_capture_ms is not None:
+            result["last_capture_ms"] = self.last_capture_ms
+        return result
+
+
+def health_warning(batch: Batch) -> str | None:
+    """A stderr-worthy warning when the phone's listener looks dead; absent fields never warn."""
+    if batch.listener_connected is False:
+        return DISCONNECTED_WARNING
+    if batch.last_capture_ms is not None and batch.now_ms - batch.last_capture_ms > STALE_AFTER_MS:
+        hours = (batch.now_ms - batch.last_capture_ms) // 3_600_000
+        return (f"Warning: the phone has not recorded any notification for {hours} h. Its notification "
+                "listener may have stopped (for example after a battery-saving mode); open the "
+                "Tentacle app on the phone to reconnect it.")
+    return None
 
 
 def parse_since(value: str, now_ms: int) -> int:
@@ -114,8 +140,10 @@ def filter_entries(entries: Iterable[Notification], *, app: str | None = None, g
 class NotificationFeed:
     """Each consumer owns its client; no notifications are persisted on the PC."""
 
-    def __init__(self, phone_cfg, cache_dir: Path | None = None):
+    def __init__(self, phone_cfg, cache_dir: Path | None = None, warn=None):
         self.client = PhoneClient(phone_cfg, cache_dir)
+        self._warn = warn
+        self._warned: set[str] = set()
 
     def fetch(self, *, since_ms: int | None = None, wait: int = 0,
               app: str | None = None, grep: str | None = None, limit: int = 500,
@@ -157,9 +185,19 @@ class NotificationFeed:
         if not payload["enabled"]:
             raise SharingOff()
         entries = tuple(Notification.parse(item) for item in payload["notifications"])
+        # Health fields are optional and advisory: ignore malformed values rather than fail.
+        connected = payload.get("listener_connected")
+        last_capture = payload.get("last_capture_ms")
         # Numeric since is a change cursor, not a user-facing posting-time filter.
-        return Batch(filter_entries(entries, app=app, grep=grep, after_ms=after, limit=limit),
-                     payload["now_ms"], True)
+        batch = Batch(filter_entries(entries, app=app, grep=grep, after_ms=after, limit=limit),
+                      payload["now_ms"], True,
+                      connected if type(connected) is bool else None,
+                      last_capture if type(last_capture) is int and last_capture >= 0 else None)
+        warning = health_warning(batch)
+        if warning and self._warn is not None and warning not in self._warned:
+            self._warned.add(warning)  # Once per consumer, so --follow does not repeat it.
+            self._warn(warning)
+        return batch
 
     def follow(self, *, since: str | None = None, app: str | None = None,
                grep: str | None = None, limit: int = 500,

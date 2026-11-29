@@ -20,6 +20,14 @@ class PhoneNotificationStore(
     private var entries = mutableListOf<PhoneNotificationEntry>()
     private var apps = linkedMapOf<String, String>()
     private var lastUpdatedMs = 0L
+    private var lastCaptureMsValue: Long? = null
+    private var persistedLastCaptureMs: Long? = null
+
+    /**
+     * Listener health: phone time when the listener last delivered a posted notification while
+     * sharing was on, kept or skipped by filters. Null until the first one after enabling.
+     */
+    val lastCaptureMs: Long? get() = lock.withLock { lastCaptureMsValue }
 
     @Volatile
     var isEnabled: Boolean = initialEnabled
@@ -44,6 +52,7 @@ class PhoneNotificationStore(
                 isEnabled = false
                 entries.clear()
                 apps.clear()
+                lastCaptureMsValue = null
                 changed.signalAll()
                 persistEmptyFailClosed(emptyMap())
             }
@@ -58,22 +67,16 @@ class PhoneNotificationStore(
         ownPackage: String = PhoneNotifications.OWN_PACKAGE,
     ): PhoneNotificationEntry? = lock.withLock {
         if (!isEnabled) return@withLock null
+        lastCaptureMsValue = clock().coerceAtLeast(0)
         val nextApps = LinkedHashMap(apps)
         if (input.packageName.isNotBlank() && input.packageName != ownPackage) {
             nextApps[input.packageName.trim().take(255)] =
                 input.appLabel.trim().ifEmpty { input.packageName.trim() }.take(200)
             trimApps(nextApps)
         }
-        if (!PhoneNotifications.shouldCapture(input, includeOngoing, excludedPackages, ownPackage)) {
-            if (nextApps != apps) {
-                persist(entries, nextApps, lastUpdatedMs)
-                apps = nextApps
-            }
-            return@withLock null
-        }
-
-        if (input.postTimeMs <= clock() - RETENTION_MS) {
-            if (nextApps != apps) {
+        if (!PhoneNotifications.shouldCapture(input, includeOngoing, excludedPackages, ownPackage) ||
+            input.postTimeMs <= clock() - RETENTION_MS) {
+            if (nextApps != apps || healthStale()) {
                 persist(entries, nextApps, lastUpdatedMs)
                 apps = nextApps
             }
@@ -186,6 +189,8 @@ class PhoneNotificationStore(
                 root.optionalLong("high_water_ms") ?: 0,
                 entries.maxOfOrNull { it.updatedMs } ?: 0,
             )
+            lastCaptureMsValue = root.optionalLong("last_capture_ms")?.takeIf { it >= 0 }
+            persistedLastCaptureMs = lastCaptureMsValue
             if (loadedEntries != entries || loadedApps.size != apps.size) {
                 persist(entries, apps, lastUpdatedMs)
             }
@@ -193,6 +198,7 @@ class PhoneNotificationStore(
             entries.clear()
             apps.clear()
             lastUpdatedMs = 0
+            lastCaptureMsValue = null
             persistEmptyFailClosed(emptyMap())
         }
     }
@@ -227,8 +233,9 @@ class PhoneNotificationStore(
         nextApps: Map<String, String>,
         nextHighWaterMs: Long,
     ) {
-        val root = linkedMapOf<String, Any>(
+        val root = linkedMapOf<String, Any?>(
             "high_water_ms" to nextHighWaterMs,
+            "last_capture_ms" to lastCaptureMsValue,
             "notifications" to nextEntries.map(PhoneNotificationEntry::toJson),
             "seen_apps" to nextApps.map { (packageName, label) ->
                 linkedMapOf("package" to packageName, "label" to label)
@@ -237,8 +244,10 @@ class PhoneNotificationStore(
         try {
             tempFile.writeText(Json.stringify(root), Charsets.UTF_8)
             Files.move(tempFile.toPath(), stateFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            persistedLastCaptureMs = lastCaptureMsValue
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(tempFile.toPath(), stateFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            persistedLastCaptureMs = lastCaptureMsValue
         } finally {
             tempFile.delete()
         }
@@ -255,6 +264,13 @@ class PhoneNotificationStore(
         if (file.exists() && !file.delete()) {
             throw IllegalStateException("Could not erase phone notification state", cause)
         }
+    }
+
+    /** Skipped notifications (e.g. frequent ongoing updates) persist health at most once a minute. */
+    private fun healthStale(): Boolean {
+        val current = lastCaptureMsValue ?: return false
+        val persisted = persistedLastCaptureMs ?: return true
+        return current - persisted >= HEALTH_PERSIST_INTERVAL_MS
     }
 
     private val tempFile: File get() = File(directory, ".$STATE_FILE.tmp")
@@ -289,6 +305,7 @@ class PhoneNotificationStore(
         const val MAX_ENTRIES = 500
         const val RETENTION_MS = 3 * 24 * 60 * 60 * 1000L
         private const val MAX_SEEN_APPS = 500
+        private const val HEALTH_PERSIST_INTERVAL_MS = 60_000L
         private const val STATE_FILE = "phone-notifications.json"
     }
 }

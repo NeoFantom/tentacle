@@ -7,10 +7,19 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import dev.tentacle.Settings
 import dev.tentacle.core.PhoneNotificationInput
+import dev.tentacle.feed.NotificationListenerHealth
 import dev.tentacle.feed.PhoneNotificationStores
 
 /** The app's single notification-access component, dispatching to each opted-in consumer. */
 class CodeNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() {
+        NotificationListenerHealth.onConnected()
+    }
+
+    override fun onListenerDisconnected() {
+        NotificationListenerHealth.onDisconnected(this)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         PhoneNotificationStores.dispatch { processPosted(sbn) }
     }

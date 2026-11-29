@@ -335,7 +335,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server.request_features is not None:
             reply["requests"] = dict(self.server.request_features)
         if self.server.phone_feed.notifications_supported:
-            reply["phone_notifications"] = {"enabled": self.server.phone_feed.notifications_enabled}
+            reply["phone_notifications"] = {"enabled": self.server.phone_feed.notifications_enabled,
+                                            **(self.server.phone_feed.notification_health or {})}
         if self.server.phone_feed.sms_supported:
             reply["sms"] = {"enabled": self.server.phone_feed.sms_enabled}
         self._send_json(200, reply)
@@ -520,7 +521,8 @@ class _Handler(BaseHTTPRequestHandler):
             entries = selected() if enabled else []
         self._send_json(200, {"notifications": entries, "enabled": enabled,
                              "now_ms": time.time_ns() // 1_000_000
-                             + int(feed.clock_offset_s * 1000)})
+                             + int(feed.clock_offset_s * 1000),
+                             **(feed.notification_health or {})})
 
     def _notification(self, notification_id: str, query: dict[str, list[str]]) -> None:
         self._require_no_unknown(query, {"wait"})
@@ -866,6 +868,8 @@ class FakePhone:
         self._phone_notification_cursor = 0
         self._phone_notification_condition = threading.Condition()
         self.notification_queries: list[dict[str, object]] = []
+        # Optional listener health fields, e.g. {"listener_connected": False, "last_capture_ms": None}.
+        self.notification_health: dict[str, object] | None = None
         self.sms_enabled = sms_enabled
         self.sms_supported = sms_supported
         self.sms_permission = sms_permission

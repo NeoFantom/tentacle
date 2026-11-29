@@ -54,7 +54,7 @@ data class PingInfo(
     /** Optional, additive: supported request workflow extensions. */
     val requests: Map<String, Boolean>? = null,
     /** Optional, additive: inbound phone-notification feed availability. */
-    val phoneNotifications: Map<String, Boolean>? = null,
+    val phoneNotifications: Map<String, Any?>? = null,
     /** Optional, additive: SMS sharing availability. */
     val sms: Map<String, Boolean>? = null,
 ) {

@@ -97,6 +97,33 @@ skipped. `now_ms` supplies the phone clock, not a replacement for the change
 cursor. A removal updates the existing key with both `removed_ms`
 and `updated_ms`; it does not delete the retained entry.
 
+### Listener health
+
+Apps that support it add two optional fields to the enabled response and to
+ping's `phone_notifications` object:
+
+```json
+{"listener_connected": true, "last_capture_ms": 1763371721000}
+```
+
+`listener_connected` is whether Android currently has Tentacle's notification
+listener bound. `last_capture_ms` is the phone time when the listener last
+delivered a posted notification while sharing was on, including notifications
+then skipped by filters (ongoing, excluded apps); it is null until the first one
+after sharing is turned on, survives app restarts, and resets when sharing is
+turned off. Clients must treat both fields as optional and advisory.
+
+Some vendor power modes unbind notification listeners without restoring them;
+on a Xiaomi phone, the feed stopped for more than 30 hours right after the
+phone entered ultra battery saver ("极限续航模式") while the app kept serving.
+The app therefore asks Android to rebind the listener
+(`NotificationListenerService.requestRebind`) when it is disconnected, and,
+whenever sharing (or code reading from notifications) is on, access is granted
+and the listener is not connected: when the server starts, after boot or an
+app update, when the app is opened, and every ten minutes while the server runs.
+Android may still refuse while a restrictive power mode is active; opening the
+app afterwards retries.
+
 When sharing is off, the phone immediately returns HTTP 200, including during
 a long-poll:
 
@@ -140,7 +167,10 @@ notification again with an `[updated]` marker; removal of an already printed
 key prints a short `[removed]` line. JSON follow emits the corresponding full
 notification objects, with the timestamps indicating the change. Sharing off or
 an old phone app exits 2 with a direct explanation; an unreachable phone exits
-1.
+1. When the phone reports `listener_connected: false`, or a `last_capture_ms`
+more than six hours older than `now_ms`, the command still prints its results
+but writes a warning to standard error once (telling the owner to open the app
+so it reconnects). Missing or malformed health fields never warn.
 
 ## Local GUI
 

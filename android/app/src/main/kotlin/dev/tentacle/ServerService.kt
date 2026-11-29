@@ -34,6 +34,12 @@ class ServerService : Service() {
     private var tunnelSubscription: AutoCloseable? = null
     private var tailnet: TailnetManager? = null
     private var tailnetSubscription: AutoCloseable? = null
+    private val listenerCheck = object : Runnable {
+        override fun run() {
+            dev.tentacle.feed.NotificationListenerHealth.ensureBound(this@ServerService, "periodic check")
+            handler.postDelayed(this, LISTENER_CHECK_MS)
+        }
+    }
     private val updateCheck = object : Runnable {
         override fun run() {
             AppUpdater.check(this@ServerService)
@@ -58,6 +64,7 @@ class ServerService : Service() {
         )
         AppUpdater.initialize(this)
         handler.postDelayed(updateCheck, 12 * 60 * 60 * 1000L)
+        handler.postDelayed(listenerCheck, LISTENER_CHECK_MS)
         tunnelSubscription = TunnelStatus.observe { state ->
             AppLog.append("SSH tunnel state=${state.mode} error=${state.error ?: "none"}")
             handler.post { if (server?.isRunning == true) updateNotification() }
@@ -92,6 +99,7 @@ class ServerService : Service() {
                     notifyStore = dev.tentacle.notify.PhoneNotifications.get(this),
                     questionStore = dev.tentacle.notify.PhoneNotifications.questions(this),
                     smsInbox = dev.tentacle.sms.SmsInboxes.get(this),
+                    notificationListenerConnected = { dev.tentacle.feed.NotificationListenerHealth.connected },
                     info = {
                         PingInfo(
                             version = BuildConfig.VERSION_NAME,
@@ -104,7 +112,14 @@ class ServerService : Service() {
                             lan = DeviceEnvironment.addresses(this).filter { it.priority == 0 }
                                 .map { "http://${it.host}:${settings.port}" },
                             requests = mapOf("followup" to true, "retry" to true),
-                            phoneNotifications = mapOf("enabled" to settings.phoneNotificationsEnabled),
+                            phoneNotifications = mapOf(
+                                "enabled" to settings.phoneNotificationsEnabled,
+                                "listener_connected" to dev.tentacle.feed.NotificationListenerHealth.connected,
+                                // Ping runs on an HTTP worker, where the feed store may be loaded.
+                                "last_capture_ms" to runCatching {
+                                    dev.tentacle.feed.PhoneNotificationStores.get(this).lastCaptureMs
+                                }.getOrNull(),
+                            ),
                             sms = mapOf("enabled" to settings.smsEnabled),
                         )
                     },
@@ -129,6 +144,7 @@ class ServerService : Service() {
             if (intent?.action == ACTION_TAILNET_LOGIN) tailnet?.login()
             if (intent?.action == ACTION_TAILNET_LOGOUT) tailnet?.logout()
             updateLocks()
+            dev.tentacle.feed.NotificationListenerHealth.ensureBound(this, "server start")
             ServerStatus.publish(ServerStatus.State(running = true))
             updateNotification()
             watchNetworks()
@@ -252,6 +268,7 @@ class ServerService : Service() {
         private const val ACTION_TAILNET_LOGOUT = "dev.tentacle.TAILNET_LOGOUT"
         private const val CHANNEL = "file_server"
         private const val NOTIFICATION_ID = 1
+        private const val LISTENER_CHECK_MS = 10 * 60 * 1000L
         fun refreshNotificationChannel(context: Context) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, AppLanguage.wrap(context).getString(R.string.file_channel),

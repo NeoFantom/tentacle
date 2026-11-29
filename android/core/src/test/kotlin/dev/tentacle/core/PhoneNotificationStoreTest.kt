@@ -210,6 +210,30 @@ class PhoneNotificationStoreTest {
         assertTrue(result.isEmpty())
     }
 
+    @Test
+    fun `last capture time covers skipped notifications persists and resets when disabled`() {
+        var now = NOW
+        val store = PhoneNotificationStore(tempDir.toFile(), true) { now }
+        assertNull(store.lastCaptureMs)
+        store.capture(input("kept"))
+        assertEquals(NOW, store.lastCaptureMs)
+        now += 120_000
+        // Skipped (ongoing) notifications still prove the listener is alive.
+        assertNull(store.capture(input("music", ongoing = true)))
+        assertEquals(NOW + 120_000, store.lastCaptureMs)
+        assertEquals(NOW + 120_000, PhoneNotificationStore(tempDir.toFile(), true) { now }.lastCaptureMs)
+        now += 10_000
+        store.capture(input("music", ongoing = true))
+        // Within a minute of the last write, a skipped notification is not persisted again.
+        assertEquals(NOW + 130_000, store.lastCaptureMs)
+        assertEquals(NOW + 120_000, PhoneNotificationStore(tempDir.toFile(), true) { now }.lastCaptureMs)
+
+        store.setEnabled(false)
+        assertNull(store.lastCaptureMs)
+        store.setEnabled(true)
+        assertNull(PhoneNotificationStore(tempDir.toFile(), true) { now }.lastCaptureMs)
+    }
+
     private fun input(
         key: String,
         packageName: String = "example.chat",

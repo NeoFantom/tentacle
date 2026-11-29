@@ -36,6 +36,8 @@ class HttpServer(
     private val phoneNotificationStoreProvider: (() -> PhoneNotificationStore)? = null,
     private val questionStore: AlertQuestionStore? = null,
     private val smsInbox: SmsInbox? = null,
+    /** Optional listener health; when set, notification responses carry listener fields. */
+    private val notificationListenerConnected: (() -> Boolean)? = null,
 ) {
     @Volatile var logger: (String) -> Unit = {}
     @Volatile var accessLogger: (String, String, Int, Long, Long) -> Unit = { _, _, _, _, _ -> }
@@ -228,11 +230,15 @@ class HttpServer(
                     }
                     val enabled = store.isEnabled
                     val notifications = if (enabled) found else emptyList()
-                    val result = linkedMapOf(
+                    val result = linkedMapOf<String, Any?>(
                         "notifications" to notifications.map { it.toJson() },
                         "now_ms" to System.currentTimeMillis(),
                         "enabled" to enabled,
                     )
+                    notificationListenerConnected?.let { connected ->
+                        result["listener_connected"] = connected()
+                        result["last_capture_ms"] = store.lastCaptureMs
+                    }
                     committed = true
                     writeJson(output, 200, Json.stringify(result).toByteArray(Charsets.UTF_8), false)
                 } else if (route == "/v1/sms") {

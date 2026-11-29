@@ -71,6 +71,42 @@ class NotificationTests(unittest.TestCase):
         local = datetime.fromisoformat("2026-01-01T12:34:56").timestamp()
         self.assertEqual(parse_since("2026-01-01T12:34:56", 0), int(local * 1000))
 
+    def test_listener_health_warnings_on_stderr(self):
+        now = time.time_ns() // 1_000_000 + 3_600_000
+        self.phone.add_phone_notification(posted_ms=now, text="hello")
+        # Old apps omit the fields: no warning.
+        status, out, err = self.run_cli("--json")
+        self.assertEqual((status, err, len(out.splitlines())), (0, "", 1))
+        self.phone.notification_health = {"listener_connected": True, "last_capture_ms": now - 60_000}
+        self.assertEqual(self.run_cli("--json")[2], "")
+        self.phone.notification_health = {"listener_connected": True, "last_capture_ms": None}
+        self.assertEqual(self.run_cli("--json")[2], "")
+        self.phone.notification_health = {"listener_connected": False, "last_capture_ms": now - 60_000}
+        status, out, err = self.run_cli("--json")
+        self.assertEqual((status, len(out.splitlines())), (0, 1))
+        self.assertIn("listener is not connected", err)
+        self.phone.notification_health = {"listener_connected": True,
+                                          "last_capture_ms": now - 31 * 3_600_000}
+        status, _, err = self.run_cli()
+        self.assertEqual(status, 0)
+        self.assertIn("not recorded any notification for 31 h", err)
+        # Malformed advisory fields are ignored rather than failing the command.
+        self.phone.notification_health = {"listener_connected": "no", "last_capture_ms": "x"}
+        self.assertEqual(self.run_cli("--json")[0::2], (0, ""))
+        self.assertEqual(self.feed.fetch().to_dict().keys(), {"notifications", "now_ms", "enabled"})
+
+    def test_follow_warns_once(self):
+        self.phone.notification_health = {"listener_connected": False}
+        warnings = []
+        feed = NotificationFeed(PhoneConfig(url=self.phone.url, token="test-feed-token", timeout_s=2),
+                                warn=warnings.append)
+        feed.fetch()
+        feed.fetch()
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(feed.fetch().listener_connected, False)
+        self.assertEqual(self.feed.client.ping()["phone_notifications"],
+                         {"enabled": True, "listener_connected": False})
+
     def test_off_and_403_disabled_exit_two(self):
         for error_response in (False, True):
             with self.subTest(error_response=error_response):

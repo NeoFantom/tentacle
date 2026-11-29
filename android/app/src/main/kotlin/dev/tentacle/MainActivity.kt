@@ -409,6 +409,7 @@ class MainActivity : Activity() {
         ServerService.refreshNotificationChannel(this)
         AppUpdater.refreshNotificationChannel(this)
         dev.tentacle.notify.PhoneNotifications.createChannels(this)
+        dev.tentacle.feed.NotificationListenerHealth.ensureBound(this, "app opened")
         val returningFromInstallPermission = AppUpdater.state is UpdateState.PermissionRequired
         AppUpdater.refreshInstallPermission(this)
         if (!returningFromInstallPermission) AppUpdater.check(this)

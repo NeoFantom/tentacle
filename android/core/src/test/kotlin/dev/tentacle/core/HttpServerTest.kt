@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -649,6 +650,43 @@ class HttpServerTest {
         assertEquals(listOf(first.key), (mail["notifications"] as List<*>).map { (it as Map<*, *>)["key"] })
         val none = Json.parse(request("GET", "/v1/notifications?since=${second.updatedMs}").text) as Map<*, *>
         assertEquals(emptyList<Any>(), none["notifications"])
+    }
+
+    @Test
+    fun `phone notifications omit listener health unless the app supplies it`() {
+        phoneNotifications.setEnabled(true)
+        val plain = Json.parse(request("GET", "/v1/notifications").text) as Map<*, *>
+        assertFalse(plain.containsKey("listener_connected"))
+        assertFalse(plain.containsKey("last_capture_ms"))
+
+        var connected = false
+        val withHealth = HttpServer(
+            port = 0, bind = loopback, tokenProvider = { token },
+            api = FileApi(listOf(StorageRoot("primary", root.toFile(), "Internal"))),
+            phoneNotificationStore = phoneNotifications,
+            notificationListenerConnected = { connected },
+            info = { PingInfo("t", "t", 35, true, emptyList(), "UTC",
+                phoneNotifications = mapOf("enabled" to true, "listener_connected" to connected,
+                    "last_capture_ms" to phoneNotifications.lastCaptureMs)) },
+        ).also { it.start() }
+        try {
+            val empty = Json.parse(request("GET", "/v1/notifications", port = withHealth.boundPort).text) as Map<*, *>
+            assertEquals(false, empty["listener_connected"])
+            assertTrue(empty.containsKey("last_capture_ms"))
+            assertNull(empty["last_capture_ms"])
+            val ping = Json.parse(request("GET", "/v1/ping", port = withHealth.boundPort).text) as Map<*, *>
+            assertEquals(mapOf("enabled" to true, "listener_connected" to false, "last_capture_ms" to null),
+                ping["phone_notifications"])
+
+            connected = true
+            phoneNotifications.capture(PhoneNotificationInput(key = "k", packageName = "com.example.chat",
+                appLabel = "Chat", text = "hi", postTimeMs = System.currentTimeMillis()))
+            val live = Json.parse(request("GET", "/v1/notifications", port = withHealth.boundPort).text) as Map<*, *>
+            assertEquals(true, live["listener_connected"])
+            assertEquals(phoneNotifications.lastCaptureMs, (live["last_capture_ms"] as Number).toLong())
+        } finally {
+            withHealth.stop()
+        }
     }
 
     @Test

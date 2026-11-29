@@ -9,9 +9,9 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             dev.tentacle.update.AfterUpdate.onPackageReplaced(context)
         }
-        if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) &&
-            Settings(context).startOnBoot) {
-            ServerService.start(context)
+        if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+            dev.tentacle.feed.NotificationListenerHealth.ensureBound(context, "boot")
+            if (Settings(context).startOnBoot) ServerService.start(context)
         }
     }
 }

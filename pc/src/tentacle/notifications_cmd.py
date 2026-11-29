@@ -49,7 +49,8 @@ def _run(args, cfg) -> int:
     try:
         if not 1 <= args.limit <= 500:
             raise ValueError("--limit must be between 1 and 500")
-        feed = NotificationFeed(cfg.phone, cfg.data_dir)
+        feed = NotificationFeed(cfg.phone, cfg.data_dir,
+                                warn=lambda message: print(message, file=sys.stderr, flush=True))
         filters = dict(since=args.since, app=args.app, grep=args.grep, limit=args.limit)
         entries = feed.follow(**filters) if args.follow else feed.fetch(**filters).notifications
         if not args.json:
