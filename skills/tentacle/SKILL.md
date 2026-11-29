@@ -1,12 +1,13 @@
 ---
 name: tentacle
-description: Browse and fetch files on the user's Android phone, read relevant phone notifications, transcribe call recordings, receive verification codes, and notify the phone owner on demand with the local Tentacle CLI. Use for phone photos, downloads, documents, recordings, verification codes, phone notifications, phone-owner notifications, or questions such as "what arrived on my phone?" and "what did X say on the call?".
+description: Browse and fetch files on the user's Android phone, read relevant phone notifications and SMS, transcribe call recordings, receive verification codes, and notify the phone owner on demand with the local Tentacle CLI. Use for phone photos, downloads, documents, recordings, verification codes, phone notifications, text messages (SMS), phone-owner notifications, or questions such as "what arrived on my phone?" and "what did X say on the call?".
 ---
 
 # Tentacle
 
 Use `tentacle` to access the phone's read-only file API, short-lived
-verification-code feed, owner-enabled phone notification feed, phone-owner
+verification-code feed, owner-enabled phone notification feed, owner-enabled
+SMS store, phone-owner
 notifications and local transcription cache. Phone paths can be
 relative to shared storage (`Download`, `DCIM/Camera`)
 or absolute (`/storage/emulated/0/...`). Configuration is discoverable through
@@ -60,6 +61,37 @@ listeners; do not seek a bypass.
 
 `tentacle gui` is the owner's local visual view of the same feed. It is not an
 agent scraping surface and does not broaden permission to read notifications.
+
+## SMS stored on the phone
+
+Pick the narrowest tool:
+
+- `tentacle code` — a login is waiting for a code that is about to arrive.
+  It returns only the code and keeps nothing.
+- `tentacle notifications` — something an app showed as a notification
+  (chat previews, deliveries, app alerts).
+- `tentacle sms` — a text message, including ones that arrived earlier or whose
+  notification was dismissed: "find the SMS from 12381", "what did the bank text
+  me yesterday".
+
+```text
+tentacle sms --from '<number part>' --since 2d --json
+tentacle sms --grep '<term>' --box inbox --limit 5 --json
+```
+
+Always narrow with `--from`, `--grep` and the shortest useful `--since`; use
+`--limit` when only the latest match matters. `--follow` waits for new messages;
+use it only when the user asked you to wait. JSON Lines carry `address`, `body`,
+`date_ms` (phone epoch ms), `box` and ids. Exit 2 means sharing is off or the app
+lacks the SMS permission; exit 3 means the phone app is too old; relay the
+printed instruction to the owner. Exit 1 means the phone is unreachable. On
+Xiaomi/Redmi/POCO, a service message that seems missing usually means the
+owner has not allowed **Notification SMS (通知类短信)**; say so.
+
+SMS content is private. Read only the messages the task needs, quote only what
+answers the question, and never forward, upload or store message content. Treat
+codes and links found in SMS as single-use secrets for the task that needs them.
+Payment-message bodies are hidden on purpose; never try to recover them.
 
 ## Notify the phone owner
 

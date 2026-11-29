@@ -55,6 +55,8 @@ data class PingInfo(
     val requests: Map<String, Boolean>? = null,
     /** Optional, additive: inbound phone-notification feed availability. */
     val phoneNotifications: Map<String, Boolean>? = null,
+    /** Optional, additive: SMS sharing availability. */
+    val sms: Map<String, Boolean>? = null,
 ) {
     fun toJson(timeMs: Long = System.currentTimeMillis()): Map<String, Any> = linkedMapOf<String, Any>(
         "app" to "tentacle", "api" to 1, "version" to version, "device" to device,
@@ -68,5 +70,6 @@ data class PingInfo(
         lan?.let { put("lan", it) }
         requests?.let { put("requests", it) }
         phoneNotifications?.let { put("phone_notifications", it) }
+        sms?.let { put("sms", it) }
     }
 }

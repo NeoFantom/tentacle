@@ -152,6 +152,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._codes(query)
             elif parsed.path == "/v1/notifications":
                 self._phone_notifications(query)
+            elif parsed.path == "/v1/sms":
+                self._sms(query)
             elif parsed.path == "/v1/notify/questions":
                 self._notify_questions()
             elif re.fullmatch(r"/v1/notify/[A-Za-z0-9_-]{1,64}", parsed.path):
@@ -334,6 +336,8 @@ class _Handler(BaseHTTPRequestHandler):
             reply["requests"] = dict(self.server.request_features)
         if self.server.phone_feed.notifications_supported:
             reply["phone_notifications"] = {"enabled": self.server.phone_feed.notifications_enabled}
+        if self.server.phone_feed.sms_supported:
+            reply["sms"] = {"enabled": self.server.phone_feed.sms_enabled}
         self._send_json(200, reply)
 
     def _ls(self, query: dict[str, list[str]]) -> None:
@@ -777,6 +781,43 @@ class _Handler(BaseHTTPRequestHandler):
         headers: dict[str, str] | None = None,
     ) -> None:
         self._send_json(status, {"error": code, "message": message}, headers=headers)
+    def _sms(self, query: dict[str, list[str]]) -> None:
+        phone = self.server.phone_feed
+        if not phone.sms_supported:
+            raise _ApiError(404, "not_found", "Endpoint not found")
+        self._require_no_unknown(query, {"since", "wait", "box", "address", "q", "limit"})
+        since = self._int(query, "since", 0, minimum=0)
+        wait = self._int(query, "wait", 0, minimum=0, maximum=60)
+        limit = self._int(query, "limit", 200, minimum=1, maximum=500)
+        box = self._one(query, "box", "all")
+        if box not in {"inbox", "sent", "all"}:
+            raise _ApiError(400, "bad_request", "Invalid box")
+        address = self._one(query, "address", "").casefold()
+        text = self._one(query, "q", "").casefold()
+        phone.sms_queries.append(dict(since=since, wait=wait, box=box, address=address, q=text, limit=limit))
+        deadline = time.monotonic() + wait
+        with phone._sms_condition:
+            def readable():
+                return phone.sms_enabled and phone.sms_permission == "granted"
+
+            def selected():
+                return sorted((dict(item) for item in phone._sms
+                               if item["date_ms"] > since
+                               and (box == "all" or item["box"] == box)
+                               and address in str(item["address"]).casefold()
+                               and text in str(item["body"]).casefold()),
+                              key=lambda item: (item["date_ms"], item["id"]), reverse=True)[:limit]
+
+            while readable() and wait and not selected():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                phone._sms_condition.wait(remaining)
+            messages = selected() if readable() else []
+            reply = {"messages": messages, "now_ms": time.time_ns() // 1_000_000
+                     + int(phone.clock_offset_s * 1000),
+                     "enabled": phone.sms_enabled, "permission": phone.sms_permission}
+        self._send_json(200, reply)
 
 
 class FakePhone:
@@ -807,6 +848,9 @@ class FakePhone:
         notifications_enabled: bool = True,
         notifications_supported: bool = True,
         notifications_off_403: bool = False,
+        sms_enabled: bool = True,
+        sms_supported: bool = True,
+        sms_permission: str = "granted",
     ):
         self.root_dir = Path(root_dir)
         self.token = token
@@ -822,6 +866,13 @@ class FakePhone:
         self._phone_notification_cursor = 0
         self._phone_notification_condition = threading.Condition()
         self.notification_queries: list[dict[str, object]] = []
+        self.sms_enabled = sms_enabled
+        self.sms_supported = sms_supported
+        self.sms_permission = sms_permission
+        self._sms: list[dict[str, object]] = []
+        self._next_sms = 1
+        self._sms_condition = threading.Condition()
+        self.sms_queries: list[dict[str, object]] = []
         self.url = ""
         self._requests: list[dict[str, object]] = []
         self._request_logs: dict[str, bytes] = {}
@@ -969,6 +1020,26 @@ class FakePhone:
             if not enabled:
                 self._phone_notifications.clear()
             self._phone_notification_condition.notify_all()
+
+    def add_sms(self, body: str = "Hello", address: str = "10086", **overrides: object) -> dict[str, object]:
+        """Insert a provider row (phone clock) and wake waiting readers."""
+        now = time.time_ns() // 1_000_000 + int(self.clock_offset_s * 1000)
+        with self._sms_condition:
+            item: dict[str, object] = {
+                "id": self._next_sms, "thread_id": 1, "address": address, "body": body,
+                "date_ms": now, "date_sent_ms": None, "box": "inbox", "read": False,
+                "subscription_id": None,
+            }
+            self._next_sms += 1
+            item.update(overrides)
+            self._sms.append(item)
+            self._sms_condition.notify_all()
+            return dict(item)
+
+    def set_sms_enabled(self, enabled: bool) -> None:
+        with self._sms_condition:
+            self.sms_enabled = enabled
+            self._sms_condition.notify_all()
 
     def set_request_features(self, features: dict[str, bool] | None) -> None:
         """Change advertised request capabilities; ``None`` simulates an old app."""

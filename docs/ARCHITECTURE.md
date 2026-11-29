@@ -7,10 +7,11 @@ Change an affected contract here before changing an implementation.
 
 Tentacle is a manual toolkit for a human or local agent to browse Android shared
 storage, pull call recordings, transcribe audio locally on demand, receive
-short-lived verification codes when the phone owner enables that feature, and
-send a notification from the paired computer to the phone owner. The phone
+short-lived verification codes when the phone owner enables that feature, read
+the phone's SMS store while the owner shares it, and send a notification from the paired computer to the phone owner. The phone
 serves an HTTP API with read-only file access, request status updates, an
-in-memory verification-code feed and an in-memory notification-status feed.
+in-memory verification-code feed, an in-memory notification-status feed and a
+live, opt-in view of the SMS provider.
 File commands do their work and exit; there is no background file analysis,
 project filing or file-processing task queue. The optional `requests watch`
 process stays running to handle changes requested in the app, as specified
@@ -24,18 +25,19 @@ Tailscale node, are documented in [CONNECT.md](CONNECT.md).
 
 | Component | Responsibility |
 |---|---|
-| `android/:core`, `dev.tentacle.core` | Storage roots, confined file access, verification-code parsing and in-memory storage, outbound-notification validation/rate limiting/state, HTTP API and token authentication; pure Kotlin/JVM. |
-| `android/:app`, `dev.tentacle` | Foreground service, notification delivery and acknowledgement, notification/SMS code capture, permission guidance, settings, pairing and live service status. |
+| `android/:core`, `dev.tentacle.core` | Storage roots, confined file access, verification-code parsing and in-memory storage, SMS query validation/filtering/redaction and long-poll coordination (`SmsInbox`), outbound-notification validation/rate limiting/state, HTTP API and token authentication; pure Kotlin/JVM. |
+| `android/:app`, `dev.tentacle` | Foreground service, notification delivery and acknowledgement, notification/SMS code capture, SMS provider reading (`dev.tentacle.sms`), permission guidance, settings, pairing and live service status. |
 | `android/tsbridge` (Go, `tsbridge`) | Embedded userspace Tailscale node (`tailscale.com/tsnet`) bound with gomobile into an AAR for `:app` (`dev.tentacle.tailnet`). |
 | `pc/src/tentacle/config.py` | All PC settings, loading and masked display. |
 | `phone.py`, `phone_cli.py`, `codes_cmd.py`, `notify_cmd.py` | HTTP client, resumable transfers, file commands, verification-code waiting, phone-owner notification, discovery and diagnostics. |
 | `notifications.py`, `notifications_cmd.py` | Shared phone-notification parsing, filtering and following; CLI rendering and command lifecycle. |
+| `sms.py`, `sms_cmd.py` | Shared SMS parsing, fetching and following; CLI rendering and exit codes. |
 | `gui.py`, `gui.html` | Authenticated loopback web server and packaged, dependency-free notification viewer. |
 | `paths.py` | Choosing among the phone's candidate base URLs (probe, tailnet-direct check, short cache). |
 | `calls.py` | Recording metadata, manual listing/pulling and content-addressed transcription cache. |
 | `asr/` | Local ASR backends, transcript validation and rendering. |
 | `timeutil.py` | Shared time parsing and conversion. |
-| `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes and notifying the phone owner. |
+| `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes, phone notifications, SMS and notifying the phone owner. |
 
 The PC core uses Python ≥ 3.11 standard library only. Optional ASR libraries are
 lazy imports declared as package extras. Android uses Kotlin;
@@ -91,13 +93,14 @@ file access remains read-only.
 
 | Method & path | Query | Response |
 |---|---|---|
-| `GET /v1/ping` | — | `{"app":"tentacle","api":1,"version":"0.1.0","device":"<manufacturer model>","android_sdk":35,"roots":[{"id":"primary","path":"/storage/emulated/0","label":"Internal"}],"all_files_access":true,"time_ms":...,"timezone":"Asia/Shanghai"}` — `time_ms`/`timezone` are the phone's clock and IANA zone; the PC uses them for file-age checks and for interpreting timestamps in file names. Optional additive field `"tailnet":{"state":"running","ip":"100.64.0.1"}` while the embedded Tailscale node is enabled: `state` ∈ `starting` \| `needs_login` \| `running` \| `error` \| `stopped`, `ip` only while running. It never carries keys or login URLs. Optional additive field `"lan":["http://192.168.0.5:8765"]`: the phone's current Wi-Fi/Ethernet base URLs (no VPN, tailnet or cellular addresses), used by the PC to switch to a same-network path. Optional additive field `"requests":{"followup":true,"retry":true}` advertises final request-message updates and `failed → new` retry support; old apps omit it. Optional additive field `"phone_notifications":{"enabled":true}` advertises the inbound phone-notification feed and its current opt-in state. Clients must ignore unknown fields. |
+| `GET /v1/ping` | — | `{"app":"tentacle","api":1,"version":"0.1.0","device":"<manufacturer model>","android_sdk":35,"roots":[{"id":"primary","path":"/storage/emulated/0","label":"Internal"}],"all_files_access":true,"time_ms":...,"timezone":"Asia/Shanghai"}` — `time_ms`/`timezone` are the phone's clock and IANA zone; the PC uses them for file-age checks and for interpreting timestamps in file names. Optional additive field `"tailnet":{"state":"running","ip":"100.64.0.1"}` while the embedded Tailscale node is enabled: `state` ∈ `starting` \| `needs_login` \| `running` \| `error` \| `stopped`, `ip` only while running. It never carries keys or login URLs. Optional additive field `"lan":["http://192.168.0.5:8765"]`: the phone's current Wi-Fi/Ethernet base URLs (no VPN, tailnet or cellular addresses), used by the PC to switch to a same-network path. Optional additive field `"requests":{"followup":true,"retry":true}` advertises final request-message updates and `failed → new` retry support; old apps omit it. Optional additive field `"phone_notifications":{"enabled":true}` advertises the inbound phone-notification feed and its current opt-in state. Optional additive field `"sms":{"enabled":true}` advertises SMS sharing and its current opt-in state. Clients must ignore unknown fields. |
 | `GET /v1/ls` | `path`, `hidden=0\|1` (default 0) | `{"path":..., "entries":[Entry...]}` sorted dirs first then name |
 | `GET /v1/stat` | `path` | `Entry` |
 | `GET /v1/find` | `root` (path, default primary), `ext` (comma list, case-insensitive, no dot), `name` (case-insensitive substring), `since_ms`, `until_ms`, `type=file\|dir\|any` (default file), `max_depth` (default 12), `limit` (default 500, max 5000), `sort=mtime_desc\|mtime_asc\|name` (default mtime_desc) | `{"root":..., "entries":[Entry...], "truncated": bool}`. Walk skips `Android/data`, `Android/obb`, hidden dirs unless `hidden=1`; never follows symlinks out of roots. |
 | `GET/HEAD /v1/file` | `path` | Raw bytes, `Content-Type` by extension (fallback `application/octet-stream`), `Content-Length`, `Last-Modified`, `ETag: "<size>-<mtime_ms>"`, `Accept-Ranges: bytes`. Supports single `Range: bytes=a-b` / `a-` / `-n` → 206 with `Content-Range`. |
 | `GET /v1/codes` | `since` = phone epoch milliseconds; `wait=0..60` seconds | `{"codes":[{"id","code","sender","source":"notification"\|"sms","snippet","received_ms"}...],"now_ms":...,"enabled":true}`. Codes are oldest first and only entries with `received_ms > since` are returned. With `wait > 0`, the call blocks until such an entry exists or the timeout elapses. When relay is off, it returns `{"codes":[],"now_ms":...,"enabled":false}` immediately. See [CODES.md](CODES.md). |
 | `GET /v1/notifications` | `since` = phone epoch milliseconds (default 0); `wait=0..60` seconds (default 0); `app` = exact package name; `limit=1..500` (default 500) | `{"notifications":[{"key","package","app","title","text","sub_text","category","posted_ms","ongoing","removed_ms","updated_ms"}...],"now_ms":...,"enabled":true}`. Entries are newest first and include only changes whose `updated_ms > since`; removals update `removed_ms` and `updated_ms`. `category` is an empty string when unavailable, and `removed_ms` is null until removal. `app` filters by package. With `wait > 0`, the call blocks until a matching newer entry exists or the timeout elapses. When sharing is off, it returns `{"notifications":[],"now_ms":...,"enabled":false}` immediately. See [NOTIFICATIONS.md](NOTIFICATIONS.md). |
+| `GET /v1/sms` | `since` = phone epoch milliseconds (default 0); `wait=0..60` seconds (default 0); `box=inbox\|sent\|all` (default all); `address`, `q` = case-insensitive substrings (≤ 200 characters); `limit=1..500` (default 200) | `{"messages":[{"id","thread_id","address","body","date_ms","date_sent_ms","box","read","subscription_id"}...],"now_ms":...,"enabled":true,"permission":"granted"\|"denied"}`. Read live from the system SMS provider; newest first, only `date_ms > since`, filters applied before `limit`. `box` ∈ `inbox`\|`sent`\|`draft`\|`outbox`\|`failed`\|`queued`\|`other`; `date_sent_ms`/`subscription_id` may be null. Payment-like bodies become `[hidden: payment message]` and `q` searches the shared body. With `wait > 0` the call blocks until a matching message exists or the timeout elapses. Sharing off → `{"messages":[],...,"enabled":false}` immediately; permission missing → empty with `"permission":"denied"`. See [SMS.md](SMS.md). |
 | `GET /v1/requests` | `wait=0..60` seconds | Newest-first requests and `now_ms`; optional long-poll for a `new` request, recording the last poll time. See [REQUESTS.md](REQUESTS.md). |
 | `POST /v1/requests/<id>` | JSON status and message, ≤ 16 KiB | Updated Request; invalid input → 400, unknown id → 404, disallowed transition → 409. See [REQUESTS.md](REQUESTS.md). |
 | `GET /v1/requests/<id>/log` | — | Attached snapshot as `text/plain; charset=utf-8`, or 404. See [REQUESTS.md](REQUESTS.md). |
@@ -120,8 +123,8 @@ pasted free text, literal-IP / Cloudflare-range checks (`IpAddresses`), and the
 pure-JVM verification-code parser and store. The store is memory-only, keeps at
 most ten entries, expires each entry ten minutes after receipt, and deduplicates
 the same code and sender within two minutes. Disabling relay clears it. Code,
-request and notification-status long-polls share the two HTTP-worker waiting
-slots so file requests retain capacity. See [CODES.md](CODES.md) and
+request, notification-status, phone-notification and SMS long-polls share the
+two HTTP-worker waiting slots so file requests retain capacity. See [CODES.md](CODES.md) and
 [NOTIFY.md](NOTIFY.md).
 
 The pure-JVM notification store validates content, normalizes the `ring` alias
@@ -185,6 +188,16 @@ its own, ongoing and group-summary notifications. Payment, purchase, transfer
 and withdrawal messages are never relayed. The app log records only sender and
 relayed/blocked status, while redaction masks any captured code accidentally
 passed to it.
+
+SMS sharing is off by default. Turning it on requests `READ_SMS`; the "needs
+attention" card lists the permission only while sharing is on and it is missing.
+`:app` `SmsProviderSource` reads `Telephony.Sms` rows for each request (no copy
+on the phone); `:core` `SmsInbox` validates the query, maps the provider type to
+a box name, hides payment bodies with the code-relay rule, filters and limits.
+A provider `ContentObserver`, registered once sharing and the grant allow it,
+wakes long-polls, which also re-read every five seconds. Xiaomi's separate
+"Notification SMS" permission cannot be detected; the card and
+[SMS.md](SMS.md) explain it. Debug builds accept `sms_enabled=true|false`.
 
 The foreground notification keeps the server visible. The activity refreshes the
 actual service state when resumed and observes starts/stops while visible.
@@ -349,6 +362,8 @@ tentacle get PATH [DEST]
 tentacle cat PATH [--max-bytes N]
 tentacle discover [--since 90d] [--json]
 tentacle code [--wait 120] [--from TEXT] [--since now|30s|2m] [--json]
+tentacle sms [--since 10m|2d|ISO] [--from TEXT] [--grep TEXT] [--box inbox|sent|all]
+             [--limit N] [--json] [--follow]
 tentacle notify TEXT [--title T] [--level normal|ring|forced] [--urgent] [--wait-ack [SECONDS]] [--json]
 tentacle notify questions [show]
 tentacle notify questions push FILE|clear
@@ -485,14 +500,17 @@ There is no database. Cache files are local artifacts and must not be committed.
 
 `0` means success; `1` means an operation failed (phone, transfer, ASR or
 diagnostics); `2` means usage/configuration error, including missing pairing;
-`130` means interrupted. An empty listing is successful.
+`130` means interrupted. An empty listing is successful. `tentacle sms` adds `3`
+for a phone app too old to share SMS (see [SMS.md](SMS.md)).
 
 ## 6. Privacy
 
 The phone API is token-protected. Anyone who has the phone token and can reach
 the server can read codes held for their ten-minute lifetime. Keep code relay
 off when it is not needed. Payment, purchase, transfer and withdrawal codes are
-never relayed, regardless of settings. Files stay read-only; API writes can
+never relayed, regardless of settings. While SMS sharing is on, the same token
+reads the whole SMS store (payment-like bodies hidden); keep it off when not
+needed. Files stay read-only; API writes can
 update an app request status, ask the phone to display an alert, or replace its
 private question bank (see
 [REQUESTS.md](REQUESTS.md) and [NOTIFY.md](NOTIFY.md)). Plain HTTP requires a trusted

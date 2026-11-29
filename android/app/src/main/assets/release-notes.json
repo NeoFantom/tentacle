@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "Turn on “Share SMS with the computer” to let your computer find text messages on the phone, including older ones such as a missed filing code; payment messages stay hidden."
+      ],
+      "zh": [
+        "开启“把短信共享给电脑”后，电脑可以查找手机上的短信（包括之前收到的，例如漏看的备案验证码）；支付类短信仍会隐藏。"
+      ]
+    },
+    {
       "version": "0.7.9",
       "en": [
         "The screen no longer jumps when a new card appears above what you are reading, such as after checking for updates."

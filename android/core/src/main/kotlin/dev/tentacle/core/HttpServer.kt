@@ -35,6 +35,7 @@ class HttpServer(
     private val phoneNotificationStore: PhoneNotificationStore? = null,
     private val phoneNotificationStoreProvider: (() -> PhoneNotificationStore)? = null,
     private val questionStore: AlertQuestionStore? = null,
+    private val smsInbox: SmsInbox? = null,
 ) {
     @Volatile var logger: (String) -> Unit = {}
     @Volatile var accessLogger: (String, String, Int, Long, Long) -> Unit = { _, _, _, _, _ -> }
@@ -158,7 +159,7 @@ class HttpServer(
                 if (route == "/v1/notify" && request.method != "POST") {
                     throw ApiException(405, "method_not_allowed", "Method is not allowed", mapOf("Allow" to "POST"))
                 }
-                if ((route !in setOf("/v1/ping", "/v1/ls", "/v1/stat", "/v1/find", "/v1/file", "/v1/requests", "/v1/codes", "/v1/notifications", "/v1/notify", "/v1/notify/questions") &&
+                if ((route !in setOf("/v1/ping", "/v1/ls", "/v1/stat", "/v1/find", "/v1/file", "/v1/requests", "/v1/codes", "/v1/notifications", "/v1/sms", "/v1/notify", "/v1/notify/questions") &&
                     updateId == null && logId == null && notifyId == null) ||
                     (updateId != null && request.method != "POST")) {
                     throw ApiException(404, "not_found")
@@ -234,6 +235,17 @@ class HttpServer(
                     )
                     committed = true
                     writeJson(output, 200, Json.stringify(result).toByteArray(Charsets.UTF_8), false)
+                } else if (route == "/v1/sms") {
+                    val inbox = smsInbox ?: throw ApiException(404, "not_found")
+                    val smsQuery = SmsQuery.parse(query)
+                    // The provider is read live on this worker; nothing is copied or kept.
+                    val result = if (smsQuery.waitSeconds > 0 && inbox.enabled && longPollSlots.tryAcquire()) {
+                        try { inbox.await(smsQuery, smsQuery.waitSeconds * 1000L) } finally { longPollSlots.release() }
+                    } else {
+                        inbox.query(smsQuery)
+                    }
+                    committed = true
+                    writeJson(output, 200, Json.stringify(result.toJson()).toByteArray(Charsets.UTF_8), false)
                 } else if (route == "/v1/codes") {
                     val store = codeStore ?: throw ApiException(404, "not_found")
                     val since = query.number("since") ?: 0L

@@ -6,6 +6,8 @@ agent completing a login or account verification. It is not a general message
 API: only a code, sender, short source snippet and receipt metadata are exposed.
 For the separate, owner-enabled feed of ordinary phone notifications, see
 [Phone notification sharing](NOTIFICATIONS.md).
+To search the phone's stored SMS, including older messages, see
+[SMS sharing](SMS.md).
 
 ## Capture and safety
 

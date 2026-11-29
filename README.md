@@ -196,6 +196,31 @@ retained feed; anyone who obtains the active local GUI URL can view it from that
 computer. See [Phone notification sharing](docs/NOTIFICATIONS.md) for the API,
 retention and privacy contract.
 
+## SMS on the phone
+
+SMS sharing is off by default. In the app, turn on **Settings → Share SMS with
+the computer** and allow reading SMS. The computer then reads the phone's own
+message store live, so it also finds messages that arrived earlier, such as a
+filing code you missed. Nothing is copied on the phone, and turning the switch
+off stops access immediately.
+
+```bash
+tentacle sms --from 12381 --since 2d
+tentacle sms --grep 备案 --json
+tentacle sms --box inbox --follow
+```
+
+`--from` matches part of the number, `--grep` part of the text, `--box`
+selects `inbox`, `sent` or `all`; `--json` prints full messages as JSON Lines
+and `--follow` keeps printing new ones. Exit 2 means sharing is off or the app
+lacks the SMS permission; exit 3 means the phone app is too old. Messages that
+look like payments are returned as `[hidden: payment message]`.
+
+On Xiaomi, Redmi and POCO phones also allow **App info → Permissions →
+Notification SMS (通知类短信) → Allow**; without it, service messages such as
+codes and bank or filing notices are silently left out. Anyone with the phone
+token can read all SMS while sharing is on. See [SMS sharing](docs/SMS.md).
+
 ## Notifications from the computer
 
 Use `tentacle notify 'The task finished'` for a **Normal alert**. Add
@@ -453,6 +478,12 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 手机通知共享默认关闭。在应用中开启 **Share notifications with the computer** 并授予系统通知使用权；侧载应用可能要先在 **应用信息 → ⋮ → 允许受限设置** 中放行，小米/HyperOS 设备尤其如此。电脑端可用 `tentacle notifications --since 2h --app Messages` 筛选查看，或运行 `tentacle gui` 打开仅监听 `127.0.0.1`、每次启动使用随机密钥的本地实时页面。CLI 与 GUI 共用电脑端数据模块，网页不会获得手机 token。
 
 手机最多保留最近三天的 500 条通知；关闭共享会清空记录。支付消息正文会替换为 `[hidden: payment message]`。安卓 15 及以上可能向第三方通知监听器隐藏验证码，Tentacle 不会绕过此保护。持有手机 token 且能访问手机服务的人可以读取保留的通知；拿到当前 GUI 本地链接的同机用户也可以在该次运行期间查看。完整说明见 [手机通知共享](docs/NOTIFICATIONS.md)。
+
+### 短信
+
+短信共享默认关闭。在应用 **设置** 中开启 **把短信共享给电脑** 并允许读取短信后，电脑会实时读取手机自带的短信记录，因此也能找到之前收到、但被漏看的短信（例如备案验证码）。手机端不会另存副本，关闭开关后立即停止读取。电脑端示例：`tentacle sms --from 12381 --since 2d`、`tentacle sms --grep 备案 --json`、`tentacle sms --box inbox --follow`。`--from` 匹配号码片段，`--grep` 匹配正文片段；退出码 2 表示共享未开启或缺少短信权限，3 表示手机应用版本过旧。看起来涉及支付的短信正文会显示为 `[hidden: payment message]`。
+
+小米、Redmi 和 POCO 还必须在 **应用信息 → 权限 → 通知类短信 → 允许** 中单独授权，否则验证码、银行、备案等服务类短信会被系统直接略过且没有提示。共享开启期间，持有手机 token 的人可以读取全部短信。完整说明见 [短信共享](docs/SMS.md)。
 
 文件操作：`ls [PATH] [-a]` 列目录，`stat PATH` 看元数据，`find [ROOT] --ext jpg,pdf --name TEXT --since 7d --limit 50` 搜索，`recent --since 1d` 看最近文件，`get PATH [DEST]` 下载，`cat PATH --max-bytes N` 读取文本。列表和录音支持 `--json`；`ls / stat / find / recent / calls` 默认显示手机时区，`--local-time` 切换为电脑时区。退出码：`0` 成功（含空列表）、`1` 操作失败、`2` 用法或配置错误、`130` 中断。
 

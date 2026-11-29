@@ -91,6 +91,7 @@ class ServerService : Service() {
                     phoneNotificationStoreProvider = { dev.tentacle.feed.PhoneNotificationStores.get(this) },
                     notifyStore = dev.tentacle.notify.PhoneNotifications.get(this),
                     questionStore = dev.tentacle.notify.PhoneNotifications.questions(this),
+                    smsInbox = dev.tentacle.sms.SmsInboxes.get(this),
                     info = {
                         PingInfo(
                             version = BuildConfig.VERSION_NAME,
@@ -104,6 +105,7 @@ class ServerService : Service() {
                                 .map { "http://${it.host}:${settings.port}" },
                             requests = mapOf("followup" to true, "retry" to true),
                             phoneNotifications = mapOf("enabled" to settings.phoneNotificationsEnabled),
+                            sms = mapOf("enabled" to settings.smsEnabled),
                         )
                     },
                 )

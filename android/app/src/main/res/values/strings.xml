@@ -304,6 +304,17 @@
     <string name="phone_notifications_off">Phone notification sharing is off</string>
     <string name="phone_notifications_needs_access">Needs notification access</string>
     <string name="phone_notifications_listening">Listening for phone notifications</string>
+
+    <!-- SMS shared with the computer -->
+    <string name="sms_enable">Share SMS with the computer</string>
+    <string name="sms_warning">The computer, and AI agents running on it, can read the SMS messages on this phone, including messages that arrived earlier. Messages that look like payments or transfers are hidden. Nothing is copied: the computer reads the phone\'s own message store only while this is on.</string>
+    <string name="sms_hint">Reads the phone\'s SMS store live, including older messages; payment messages are hidden. Turning this off stops access immediately. Keep the file server running for the computer to read them.</string>
+    <string name="sms_permission_help">Allow Tentacle to read SMS. If access was denied or blocked, open App info → Permissions → SMS → Allow.</string>
+    <string name="sms_allow">Allow reading SMS</string>
+    <string name="sms_xiaomi_help">On Xiaomi, Redmi and POCO (MIUI or HyperOS), also allow App info → Permissions → Notification SMS (通知类短信) → Allow. Without it, service and verification messages, such as filing or bank notices, are silently left out.</string>
+    <string name="sms_off">SMS sharing is off</string>
+    <string name="sms_needs_permission">Needs permission to read SMS</string>
+    <string name="sms_sharing">Sharing SMS with the computer</string>
     <string name="notify_normal_always">Normal alert — always on</string>
     <string name="notify_normal_help">Uses your system notification sound and vibration settings.</string>
     <string name="notify_ring_style">Ring style</string>

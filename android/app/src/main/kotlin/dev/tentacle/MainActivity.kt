@@ -147,6 +147,10 @@ class MainActivity : Activity() {
     private lateinit var phoneNotificationsCount: TextView
     private lateinit var phoneNotificationsHelp: LinearLayout
     private lateinit var codesSwitch: Switch
+    private lateinit var smsSwitch: Switch
+    private lateinit var smsStatus: TextView
+    private lateinit var smsPermissionHelp: LinearLayout
+    private var smsXiaomiHelp: TextView? = null
     private lateinit var urgentSwitch: Switch
     private lateinit var notifyHelp: LinearLayout
     private lateinit var testUrgent: Button
@@ -189,6 +193,7 @@ class MainActivity : Activity() {
             refreshRequests()
             refreshCodes()
             refreshPhoneNotifications()
+            refreshSms()
             scroll.postDelayed(this, REQUEST_REFRESH_MS)
         }
     }
@@ -229,6 +234,10 @@ class MainActivity : Activity() {
         if (intent.hasExtra("phone_notifications_enabled")) {
             settings.phoneNotificationsEnabled = intent.getBooleanExtra("phone_notifications_enabled", false)
             intent.removeExtra("phone_notifications_enabled")
+        }
+        if (intent.hasExtra("sms_enabled")) {
+            settings.smsEnabled = intent.getBooleanExtra("sms_enabled", false)
+            intent.removeExtra("sms_enabled")
         }
         if (intent.hasExtra("forced_allowed")) {
             settings.forcedAllowed = intent.getBooleanExtra("forced_allowed", false)
@@ -461,6 +470,9 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == SMS_PERMISSION_REQUEST) {
             if (settings.codesEnabled && !smsCodeAccess()) explainCodeSmsAccess()
+        }
+        if (requestCode == SMS_READ_PERMISSION_REQUEST) {
+            if (settings.smsEnabled && !smsReadAccess()) explainSmsReadAccess()
         }
         refresh()
     }
@@ -914,6 +926,7 @@ class MainActivity : Activity() {
         notifySection(body)
         codesSection(body)
         phoneNotificationsSection(body)
+        smsSection(body)
         val portRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL }
         portText = text(portRow, "", 15f).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         button(portRow, getString(R.string.change), ButtonKind.OUTLINE) { changePort() }
@@ -1260,6 +1273,85 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun smsSection(body: LinearLayout) {
+        smsSwitch = switch(body, getString(R.string.sms_enable), settings.smsEnabled) { enabled ->
+            if (!enabled) {
+                settings.smsEnabled = false
+                refresh()
+            } else {
+                // Confirmed only after the owner accepts the warning.
+                updating = true
+                smsSwitch.isChecked = false
+                updating = false
+                AlertDialog.Builder(this).setTitle(R.string.sms_enable)
+                    .setMessage(R.string.sms_warning)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.codes_turn_on) { _, _ ->
+                        settings.smsEnabled = true
+                        AppLog.append("SMS sharing enabled")
+                        refresh()
+                        requestSmsReadAccess()
+                    }.show()
+            }
+        }
+        smsStatus = text(body, "", 14f, secondary = true)
+        text(body, getString(R.string.sms_hint), 13f, secondary = true)
+        smsPermissionHelp = column().also { body.addView(it) }
+        text(smsPermissionHelp, smsReadAccessMessage(), 13f, secondary = true)
+        button(smsPermissionHelp, getString(R.string.sms_allow), ButtonKind.OUTLINE, fill = true) {
+            requestSmsReadAccess()
+        }
+        button(smsPermissionHelp, getString(R.string.codes_app_info), ButtonKind.OUTLINE, fill = true) {
+            launch(appDetails())
+        }
+        // MIUI's separate permission cannot be detected; without it service SMS are silently missing.
+        if (isXiaomi()) smsXiaomiHelp = text(body, getString(R.string.sms_xiaomi_help), 13f, secondary = true)
+    }
+
+    private fun smsReadAccess(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestSmsReadAccess() {
+        if (smsReadAccess()) return
+        if (settings.wasPermissionRequested(Manifest.permission.READ_SMS) &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)) {
+            explainSmsReadAccess()
+        } else {
+            requestRuntimePermission(Manifest.permission.READ_SMS, SMS_READ_PERMISSION_REQUEST)
+        }
+    }
+
+    private fun smsReadAccessMessage(): String = buildList {
+        add(getString(R.string.sms_permission_help))
+        if (Build.VERSION.SDK_INT >= 33) add(getString(R.string.codes_restricted_help))
+        if (isXiaomi()) add(getString(R.string.sms_xiaomi_help))
+    }.joinToString("\n\n")
+
+    private fun explainSmsReadAccess() {
+        AlertDialog.Builder(this).setTitle(R.string.sms_needs_permission).setMessage(smsReadAccessMessage())
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.codes_app_info) { _, _ -> launch(appDetails()) }
+            .show()
+    }
+
+    private fun refreshSms() {
+        if (!::smsStatus.isInitialized) return
+        val enabled = settings.smsEnabled
+        val access = smsReadAccess()
+        smsStatus.setText(when {
+            !enabled -> R.string.sms_off
+            !access -> R.string.sms_needs_permission
+            else -> R.string.sms_sharing
+        })
+        smsPermissionHelp.visibility = if (enabled && !access) View.VISIBLE else View.GONE
+        smsXiaomiHelp?.visibility = if (enabled && access) View.VISIBLE else View.GONE
+        updating = true
+        smsSwitch.isChecked = enabled
+        updating = false
+        // Starts provider observation once sharing and the grant both allow it.
+        if (enabled && access) dev.tentacle.sms.SmsInboxes.get(this)
+    }
+
     private fun smsCodeAccess(): Boolean =
         checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
 
@@ -1413,6 +1505,7 @@ class MainActivity : Activity() {
         refreshUpdates()
         refreshCodes()
         refreshPhoneNotifications()
+        refreshSms()
         val unviewed = dev.tentacle.notify.PhoneNotifications.history(this).snapshot().current.size
         notifyInbox.text = if (unviewed > 0) getString(R.string.notify_inbox_new, unviewed)
             else getString(R.string.notify_inbox)
@@ -1434,6 +1527,11 @@ class MainActivity : Activity() {
         if (settings.phoneNotificationsEnabled && !notificationCodeAccess()) {
             attentionItem(R.string.phone_notifications_needs_access, R.string.phone_notifications_access_help,
                 R.string.codes_open_access) { explainPhoneNotificationsAccess() }
+        }
+        if (settings.smsEnabled && !smsReadAccess()) {
+            attentionItem(R.string.sms_needs_permission, R.string.sms_permission_help, R.string.fix_allow) {
+                requestSmsReadAccess()
+            }
         }
         if (!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
             attentionItem(R.string.attention_battery, R.string.attention_battery_help, R.string.fix_allow) {
@@ -2181,6 +2279,7 @@ class MainActivity : Activity() {
     private companion object {
         val shownUpdatePromptVersions = mutableSetOf<String>()
         const val SMS_PERMISSION_REQUEST = 3
+        const val SMS_READ_PERMISSION_REQUEST = 4
         const val REQUEST_DRAFT_STATE = "request_draft"
         const val SECTIONS_STATE = "screen_sections"
         const val REQUEST_REFRESH_MS = 10_000L

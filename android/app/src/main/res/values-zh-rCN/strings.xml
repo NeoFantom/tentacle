@@ -304,6 +304,17 @@
     <string name="phone_notifications_off">手机通知共享未开启</string>
     <string name="phone_notifications_needs_access">需要通知使用权</string>
     <string name="phone_notifications_listening">正在接收手机通知</string>
+
+    <!-- 与电脑共享短信 -->
+    <string name="sms_enable">把短信共享给电脑</string>
+    <string name="sms_warning">电脑和电脑上的 AI 智能体将能读取这台手机上的短信，包括之前收到的短信。看起来涉及支付、转账等资金操作的短信会被隐藏。Tentacle 不会复制短信：仅在开启期间，电脑直接读取手机自带的短信记录。</string>
+    <string name="sms_hint">实时读取手机短信记录（含历史短信），支付类短信会被隐藏。关闭后立即停止读取。电脑读取时，文件服务须保持运行。</string>
+    <string name="sms_permission_help">请允许 Tentacle 读取短信。如果授权被拒绝或受限，请打开应用信息 → 权限 → 短信 → 允许。</string>
+    <string name="sms_allow">允许读取短信</string>
+    <string name="sms_xiaomi_help">小米、Redmi 和 POCO（MIUI 或 HyperOS）还需要单独允许通知类短信：应用信息 → 权限 → 通知类短信 → 允许。否则备案、银行等服务类短信和验证码短信会被直接略过，不会提示。</string>
+    <string name="sms_off">短信共享未开启</string>
+    <string name="sms_needs_permission">需要读取短信权限</string>
+    <string name="sms_sharing">正在向电脑共享短信</string>
     <string name="notify_normal_always">普通提醒 — 始终开启</string>
     <string name="notify_normal_help">使用系统通知的声音和振动设置。</string>
     <string name="notify_ring_style">响铃方式</string>

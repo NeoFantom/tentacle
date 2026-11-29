@@ -46,6 +46,14 @@ class Settings(context: Context) {
             dev.tentacle.feed.PhoneNotificationStores.setEnabled(contextForCodes, value)
         }
 
+    /** Off by default; while off the SMS endpoint reports `enabled:false` and reads nothing. */
+    var smsEnabled: Boolean
+        get() = prefs.getBoolean("sms_enabled", false)
+        set(value) {
+            prefs.edit().putBoolean("sms_enabled", value).apply()
+            dev.tentacle.sms.SmsInboxes.changed(contextForCodes)
+        }
+
     var phoneNotificationsIncludeOngoing: Boolean
         get() = prefs.getBoolean("phone_notifications_include_ongoing", false)
         set(value) { prefs.edit().putBoolean("phone_notifications_include_ongoing", value).apply() }
