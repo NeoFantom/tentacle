@@ -1,9 +1,32 @@
 # Tentacle
 
-A manual toolkit that lets a local agent or human **browse Android phone files,
-pull call recordings, transcribe them locally on demand, receive verification
-codes and phone notifications, and notify the phone owner from the paired
-computer**.
+**Amoeba** is a system that connects your phone and your computer, in both
+directions. **Tentacle** is its Android app; this repository holds the app and
+the computer side (the `tentacle` command and the optional console).
+
+- **From the phone, operate your computer's AI**: the app's console shows your
+  Claude Code sessions, lets you send to them, start new ones and open a window
+  on the computer ([console](docs/CONSOLE.md)).
+- **Your computer's AI reaches the phone from the command line**: browse and
+  fetch phone files, read the notifications and SMS you share (such as
+  verification codes), transcribe call recordings, and send notifications to
+  the phone.
+
+**Many links, the best one wins.** The computer can reach the phone over the
+LAN, USB (`adb forward`), Tentacle's built-in Tailscale node (direct WireGuard,
+or a DERP relay when UDP is blocked; it works while a VPN/proxy app is on), the
+Tailscale app, or your own server through an SSH reverse tunnel. The CLI races
+all configured paths at once, takes the LAN or a direct path first and uses a
+relay only as a last resort, finds a changed Wi-Fi address without re-pairing,
+and moves to the next path when one fails. The phone reaches the computer's
+console through the console relay at the address you configure. As long as
+both devices are online and one configured path is available, they find each
+other ([connecting](docs/CONNECT.md)).
+
+The rest of this page covers the command-line toolkit: a local agent or human
+can **browse Android phone files, pull call recordings, transcribe them locally
+on demand, receive verification codes and phone notifications, and notify the
+phone owner from the paired computer**.
 
 ```text
 Android phone ← token-protected HTTP → tentacle CLI → local tools and agents
@@ -440,7 +463,14 @@ Contracts: [Architecture](docs/ARCHITECTURE.md). Tests:
 
 ## 中文说明
 
-Tentacle 是给本机 agent 或人使用的手动工具箱：浏览安卓手机文件、按需拉取通话录音，并在电脑本地转写。电脑端每次运行一条命令，完成后退出。
+**阿米巴（Amoeba）** 是一套把手机和电脑双向连起来的系统，**阿米巴触手（Tentacle）** 是它的安卓应用；本仓库包含应用和电脑端（`tentacle` 命令与可选的控制台）。
+
+- **在手机上操作电脑里的 AI**：应用里的控制台可以查看 Claude Code 会话、给会话发消息、新建会话、在电脑上打开窗口（见[控制台](docs/CONSOLE.md)）。
+- **电脑里的 AI 通过命令行够到手机**：浏览和取回手机文件，读取你共享的通知和短信（例如验证码），转写通话录音，给手机发提醒。
+
+**多条链路，自动择优。** 电脑可以经局域网、USB（`adb forward`）、应用内置的 Tailscale 节点（WireGuard 直连；UDP 被封时走 DERP 中继；开着 VPN/代理应用也能用）、Tailscale 应用，或经你自己的服务器的 SSH 反向隧道连到手机。命令行同时试探所有已配置的路径，优先局域网和直连，中继只作最后手段；手机换了 Wi-Fi 地址不用重新配对，一条路断了就换下一条。手机到电脑的控制台，走的是你配置地址上的控制台中继。只要两台设备都在线、配置的路径里有一条可用，它们就能找到彼此（见[连接说明](docs/CONNECT.md)）。
+
+以下是命令行工具箱：给本机 agent 或人使用，浏览安卓手机文件、按需拉取通话录音，并在电脑本地转写。电脑端每次运行一条命令，完成后退出。
 
 - `ls / find / recent / stat / get / cat` 用于照片、下载文件和文档。
 - `calls` 列出配置目录中的录音，按联系人、应用和日期筛选；`pull` 下载选中的文件。

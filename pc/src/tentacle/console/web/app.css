@@ -368,3 +368,28 @@ html, body { overflow-x: hidden; }
 @media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) {
   .msg { border-radius: 14px; }
 }
+
+/* ---------- In-app top bar: the same structure as the phone face's bar ---------- */
+.app-bar { flex: none; height: 60px; display: grid; grid-template-columns: 1fr 92px 1fr; align-items: center; padding: 0 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); position: relative; z-index: 45; }
+.ab-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ab-badge { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--accent-bg); color: var(--accent); }
+.ab-names { min-width: 0; line-height: 1.2; }
+.ab-names b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ab-names > span { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.ab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.ab-dot.on { background: var(--ok); }
+.ab-slot { height: 100%; }
+.ab-acts { position: relative; display: flex; justify-content: flex-end; gap: 8px; }
+.ab-ib { position: relative; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--line); background: var(--panel); color: var(--accent); }
+.ab-attn { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--phone); border: 2px solid var(--panel); }
+.ab-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 46; min-width: 150px; padding: 6px; border-radius: 16px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); display: grid; gap: 2px; }
+.ab-menu button { text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 10px; font-size: 15px; color: var(--ink); }
+.ab-menu button.danger { color: var(--err); }
+.ab-menu button:active { background: var(--accent-bg); }
+/* In the app the bar takes over the session button and the tools; the session title row stays below it. */
+.in-app .conv-head .menu, .in-app .conv-head .conv-tools { display: none !important; }
+.in-app .conv-head { padding-top: 8px; }
+.in-app .phone-pill { top: 68px; }   /* never over the flip ball in the bar's centre */

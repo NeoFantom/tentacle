@@ -38,4 +38,17 @@ class StringsTest {
         assertTrue(chinese.getValue("way_lan_note").contains("未验证"))
         assertTrue(chinese.getValue("way_lan_note").contains("同一网络"))
     }
+    @Test fun `flip headers describe service and console readiness in both languages`() {
+        val english = strings("values")
+        val chinese = strings("values-zh-rCN")
+        assertEquals("Running · %1\$s", english["face_phone_running"])
+        assertEquals("Stopped · %1\$s", english["face_phone_stopped"])
+        assertEquals("运行中 · %1\$s", chinese["face_phone_running"])
+        assertEquals("已停止 · %1\$s", chinese["face_phone_stopped"])
+        assertEquals("Connecting…", english["face_connecting"])
+        assertEquals("正在连接…", chinese["face_connecting"])
+        assertEquals("无法连接控制台", chinese["face_console_unreachable"])
+        assertNotEquals(english["flip_to_phone"], english["flip_to_console"])
+        assertNotEquals(chinese["flip_to_phone"], chinese["flip_to_console"])
+    }
 }

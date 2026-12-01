@@ -37,6 +37,19 @@
 
   <div id="backdrop" class="backdrop"></div>
   <main id="main" class="main">
+    <!-- Inside the Tentacle app only: the same bar as the phone face; the centre slot stays empty for the app's flip ball. -->
+    <header id="app-bar" class="app-bar" hidden>
+      <div class="ab-who"><div class="ab-badge"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg></div><div class="ab-names"><b id="ab-name" data-i18n="thisComputer">This computer</b><span><i id="ab-dot" class="ab-dot"></i><span id="ab-status"></span></span></div></div>
+      <div class="ab-slot" aria-hidden="true"></div>
+      <div class="ab-acts">
+        <button id="ab-sessions" class="ab-ib" type="button" data-i18n-aria="selectSessionAria" aria-label="Select session"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg><i id="ab-dot-attn" class="ab-attn" hidden></i></button>
+        <button id="ab-more" class="ab-ib" type="button" data-i18n-aria="more" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg></button>
+        <div id="ab-menu" class="ab-menu" role="menu" hidden>
+          <button type="button" id="ab-collapse" role="menuitem" data-i18n="collapseAll">Collapse all</button>
+          <button type="button" id="ab-exit" role="menuitem" class="danger" data-i18n="exit">Exit</button>
+        </div>
+      </div>
+    </header>
     <header class="conv-head">
       <button id="menu" class="menu" data-i18n-aria="selectSessionAria" aria-label="Select session"><span data-i18n="selectSession">☰ Select session</span><span id="menu-dot" class="menu-dot" hidden></span></button>
       <div class="conv-title">

@@ -83,6 +83,11 @@
       "listSeparator": ", ",
       "toolCall": "1 tool call: {names}",
       "thisComputer": "This computer",
+      "more": "More",
+      "abSessions": "{n} sessions running",
+      "abSessionsOne": "1 session running",
+      "abNoSessions": "No sessions running",
+      "abOffline": "Computer offline",
       "thisPhone": "This phone",
       "phoneRunning": "Running",
       "phoneStopped": "Stopped",
@@ -255,6 +260,11 @@
       "listSeparator": "、",
       "toolCall": "1 个工具调用：{names}",
       "thisComputer": "这台电脑",
+      "more": "更多",
+      "abSessions": "{n} 个会话在跑",
+      "abSessionsOne": "1 个会话在跑",
+      "abNoSessions": "没有会话在跑",
+      "abOffline": "电脑不在线",
       "thisPhone": "这台手机",
       "phoneRunning": "运行中",
       "phoneStopped": "已停止",
@@ -525,6 +535,7 @@
     }
   }
   function setAgent(on) {
+    setTimeout(renderAppBar, 0);
     const was = S.agentOnline;
     S.agentOnline = on;
     if (on && !was) flushLocal();   // Retry local messages when the agent comes online.
@@ -538,7 +549,15 @@
   function lastActive(s) { return Math.max(s.statusAt || 0, s.lastTs ? Date.parse(s.lastTs) : 0); }
   function shortCwd(c) { return (c || "").replace(/^(?:\/(?:home|Users)\/[^/]+|\/root)(?=\/|$)/, "~"); }
   function sessTitle(s) { return s.title || s.name || shortCwd(s.cwd); }
+  // In-app top bar (same layout as the phone face's): computer name, status, sessions and more.
+  function renderAppBar() {
+    if (!phone) return;
+    const n = S.sessions.length;
+    $("#ab-dot").classList.toggle("on", S.agentOnline);
+    $("#ab-status").textContent = !S.agentOnline ? t("abOffline") : n === 1 ? t("abSessionsOne") : n ? t("abSessions", { n }) : t("abNoSessions");
+  }
   function renderSessions() {
+    renderAppBar();
     const ul = $("#sessions");
     const list = [...S.sessions].sort((a, b) => lastActive(b) - lastActive(a));
     ul.innerHTML = list.map((s) => `
@@ -1310,6 +1329,7 @@
     if (typeof name !== "string" || !name.trim()) return;
     S.computer = name.trim();
     $("#computer-name").textContent = S.computer;
+    $("#ab-name").textContent = S.computer;
     document.title = `${S.computer} · ${t("pageTitle")}`;
   }
 
@@ -1335,7 +1355,7 @@
     P.status = s;
     const card = $("#phone-card"), pill = $("#phone-pill");
     card.hidden = !s;
-    if (!s) { pill.hidden = true; $("#menu-dot").hidden = true; return; }
+    if (!s) { pill.hidden = true; $("#menu-dot").hidden = true; $("#ab-dot-attn").hidden = true; return; }
     $("#phone-device").textContent = s.device || "";
     const names = { lan: t("pathLan"), tailnet: t("pathTailnet"), tunnel: t("pathTunnel") };
     const parts = [s.running ? t("phoneRunning") : t("phoneStopped")];
@@ -1346,6 +1366,7 @@
     const att = (s.attention || []).map((a) => [a, attentionText(a)]).filter((x) => x[1]);
     card.classList.toggle("attn", att.length > 0);
     $("#menu-dot").hidden = !att.length;
+    $("#ab-dot-attn").hidden = !att.length;
     $("#menu").title = att.length ? t("phoneAttention") : "";
     if (!att.length) { pill.hidden = true; P.sig = ""; return; }
     const [a, [text, target]] = att[0];
@@ -1363,6 +1384,19 @@
   }
   if (phone) {
     document.documentElement.classList.add("in-app");
+    $("#app-bar").hidden = false;
+    $("#ab-sessions").addEventListener("click", () => drawer(!$("#app").classList.contains("drawer")));
+    const abMenu = (open, viaHistory) => {
+      const was = !$("#ab-menu").hidden;
+      $("#ab-menu").hidden = !open;
+      $("#ab-more").setAttribute("aria-expanded", String(open));
+      if (open && !was) layerOpen("ab-menu", () => abMenu(false, true));
+      else if (!open && !viaHistory) layerShut("ab-menu");
+    };
+    $("#ab-more").addEventListener("click", () => abMenu($("#ab-menu").hidden));
+    $("#ab-collapse").addEventListener("click", () => { abMenu(false); $("#collapse-all").click(); });
+    $("#ab-exit").addEventListener("click", () => { abMenu(false); $("#exit-sess").click(); });
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".ab-acts")) abMenu(false); });
     $("#phone-card").addEventListener("click", () => { drawer(false); phoneOpen("phone"); });
     $("#phone-pill").addEventListener("click", (e) => phoneOpen(e.currentTarget.dataset.target || "phone"));
     window.addEventListener("tentaclephonechange", renderPhone);

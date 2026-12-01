@@ -1,6 +1,19 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "Tap the ball at the top to turn the screen over between this phone and your computer's console: a 3D flip that lands on the live screen on the other side.",
+        "Both sides now share the same top bar, and while the console is still loading or unreachable its side shows a placeholder instead of a blank page.",
+        "New “About this app” page: Tentacle is the phone app of Amoeba, the system that connects your phone and your computer."
+      ],
+      "zh": [
+        "点顶部中间的小球，就能在这台手机和电脑控制台之间翻转屏幕：3D 翻过去，另一面就是实时的界面。",
+        "两面现在用同样的顶栏；控制台还在加载或连不上时，那一面显示占位界面，不再是空白页。",
+        "新增“关于本应用”：阿米巴触手是阿米巴的手机端，阿米巴是把手机和电脑连起来的系统。"
+      ]
+    },
+    {
       "version": "0.12.0",
       "en": [
         "The phone screen and the Console are now two faces of one card: switching between them flips the screen over to the live view on the other side.",

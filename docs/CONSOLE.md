@@ -146,12 +146,20 @@ a monitor glyph and the computer's name (`display_name` in `[console.agent]`,
 default the host name). The native screens are **this phone** — blue with green
 status, a phone glyph, "This phone" and the device model.
 
-In the app the two are the two faces of one card. Both stay live: the console
-page loads in the background when the app starts, and the phone screen stays
-alive while the console is in front. Switching between them flips the whole
-screen 180° around its vertical axis (console → phone turns one way, phone →
-console the other), showing the live interface on the other side; with system
-animations turned off the switch is instant.
+In the app the two are the two faces of one card with the same 60 dp top bar
+(device badge, name and status on the left, two round buttons on the right, an
+empty slot in the middle). In that slot sits a ball — the flip button — over a
+hole through both faces. Tapping it lifts the card, tips it away and turns it
+over on damped springs while the ball rolls the other way, from its amber
+"computer" hemisphere to its blue "phone" one; the next tap turns the card
+back. Both faces stay live: the console page loads when the app starts, and
+while it is still loading or unreachable a native placeholder with the same
+amber bar stands in for it. With system animations turned off the switch is
+instant.
+
+Inside the app the console page shows that top bar itself (in an ordinary
+browser it keeps its usual header): the computer's name and how many sessions
+are running, ☰ for the session list and ⋯ for "Collapse all" and "Exit".
 
 Inside the app:
 

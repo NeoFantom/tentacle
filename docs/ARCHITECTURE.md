@@ -319,9 +319,17 @@ address panel (TLS errors are never bypassed). Debug builds accept
 `MainActivity` hosts both faces in one `FaceDeck`: the native screen ("this
 phone") and the console WebView ("the computer"). Both stay attached and
 visible, the hidden one covered and blocked from touch, focus and
-accessibility, so each is live when shown. Switching flips the deck around the
-Y axis (`:core` `cardFlipMotion`: 0→±90°, swap at the edge, ∓90→0°, 450 ms,
-opposite directions for the two ways; instant when system animations are off).
+accessibility, so each is live when shown. Both faces share a 60 dp top bar
+with an empty centre slot over a hole cut through each face (`clipOutPath` on
+the phone face, a black disc over the WebView); above both floats the flip ball
+(`FlipBallView`). A tap drives four damped springs (`:core` `CardFlip`: card,
+lift, ball, pop, ported from the approved prototype): the card lifts, tips back
+and turns 180° about the Y axis (alternating directions), the ball rolls the
+opposite way and follows the projected hole; a tap mid-flight retargets with
+velocity kept. Faces swap at the 90° crossing. Instant when system animations
+are off. While the page is loading or unreachable the console face shows a
+native placeholder with the same bar, cross-faded to the WebView once painted.
+`AboutActivity` explains Amoeba (the system) and Tentacle (this app).
 With a console address set, a launcher start shows the console face (the
 console is home) and loads the page right away; intents for native things
 (notification taps, update flows) show the phone face, and a pending

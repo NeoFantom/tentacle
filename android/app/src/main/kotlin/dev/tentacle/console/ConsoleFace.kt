@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.net.Uri
@@ -13,7 +14,6 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -22,6 +22,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -57,6 +58,18 @@ class ConsoleFace(
     private val settings = Settings(activity)
     val view = FrameLayout(activity)
     private var webView: WebView? = null
+    private val placeholder = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        isClickable = true // Consume skeleton-area taps instead of passing them to the page underneath.
+    }
+    private val topBar = FaceTopBar(activity, computer = true)
+    private val placeholderBody = FrameLayout(activity)
+    private var loadGeneration = 0L
+    private var committed = false
+    private var finished = false
+    private var painted = false
+    private var pendingPaintGeneration: Long? = null
+    private var revealed = false
     private lateinit var panel: ScrollView
     private lateinit var panelBody: LinearLayout
     private var addressField: EditText? = null
@@ -82,33 +95,26 @@ class ConsoleFace(
 
     init {
         configuredUrl = settings.consoleUrl
-        view.apply {
-            setBackgroundColor(consoleBackground())
-            setOnApplyWindowInsetsListener { view, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                    view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                    WindowInsets.CONSUMED
-                } else {
-                    @Suppress("DEPRECATION")
-                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-                    @Suppress("DEPRECATION")
-                    insets.consumeSystemWindowInsets()
-                }
-            }
-        }
+        view.setBackgroundColor(consoleBackground())
+        placeholder.setBackgroundColor(consoleBackground())
+        topBar.setIdentity(getString(R.string.face_computer), getString(R.string.face_connecting), false)
+        placeholder.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
+        placeholderBody.addView(ConsoleSkeleton(activity), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        placeholder.addView(placeholderBody, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         panelBody = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
         panel = ScrollView(activity).apply {
             isFillViewport = true
-            setBackgroundColor(activity.getColor(R.color.bg))
+            setBackgroundColor(consoleBackground())
             addView(panelBody)
         }
-        view.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        view.requestApplyInsets()
+        placeholderBody.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        view.addView(placeholder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Attached and visible from startup, including while the phone covers this face.
+        ensureWebView()
         val sameAddress = savedInstanceState?.getString("configured_url") == configuredUrl
         val restored = if (sameAddress && configuredUrl.isNotEmpty()) {
             ensureWebView()
@@ -153,7 +159,19 @@ class ConsoleFace(
     }
 
     @SuppressLint("SetJavaScriptEnabled") // The console is an interactive web application.
-    private fun createWebView() = WebView(activity).apply {
+    private fun createWebView() = object : WebView(activity) {
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val generation = pendingPaintGeneration ?: return
+            pendingPaintGeneration = null
+            postOnAnimation {
+                if (generation == loadGeneration && screen == PAGE) {
+                    painted = true
+                    revealPage()
+                }
+            }
+        }
+    }.apply {
         setBackgroundColor(consoleBackground())
         settings.apply {
             javaScriptEnabled = true
@@ -178,6 +196,7 @@ class ConsoleFace(
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 currentMainFrameUrl = url
                 if (ConsoleUrl.sameOrigin(configuredUrl, url)) pageUrl = url
+                if (screen == PAGE) showLoading()
                 scheduleStatusRefresh()
             }
 
@@ -188,7 +207,27 @@ class ConsoleFace(
                 scheduleStatusRefresh()
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (screen != PAGE || url != pageUrl) return
+                committed = true
+                val generation = loadGeneration
+                view.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (generation == loadGeneration && screen == PAGE) {
+                            // Wait for an actual WebView draw of the committed state,
+                            // then a frame before fading the native cover.
+                            pendingPaintGeneration = generation
+                            view.invalidate()
+                        }
+                    }
+                })
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                if (screen == PAGE && url == pageUrl) {
+                    finished = true
+                    revealPage()
+                }
                 if (resetHistory && screen == PAGE) {
                     view.clearHistory()
                     resetHistory = false
@@ -201,6 +240,12 @@ class ConsoleFace(
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && request.url.toString() == pageUrl) {
                     showError(error.description.toString())
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                if (request.isForMainFrame && request.url.toString() == pageUrl && errorResponse.statusCode >= 400) {
+                    showError("HTTP ${errorResponse.statusCode}")
                 }
             }
 
@@ -248,9 +293,70 @@ class ConsoleFace(
     private fun showPage() {
         screen = PAGE
         addressField = null
-        panel.visibility = View.GONE
         ensureWebView().visibility = View.VISIBLE
+        showLoading()
         historyChanged()
+    }
+
+    private fun showLoading() {
+        loadGeneration++
+        committed = false
+        finished = false
+        painted = false
+        pendingPaintGeneration = null
+        revealed = false
+        placeholder.animate().cancel()
+        placeholder.alpha = 1f
+        placeholder.visibility = View.VISIBLE
+        setPageInteractive(false)
+        panel.visibility = View.GONE
+        topBar.setIdentity(getString(R.string.face_computer), getString(R.string.face_connecting), false)
+    }
+
+    private fun revealPage() {
+        if (screen != PAGE || !committed || !finished || !painted || revealed) return
+        revealed = true
+        val generation = loadGeneration
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            placeholder.visibility = View.GONE
+            setPageInteractive(true)
+            return
+        }
+        placeholder.animate().alpha(0f).setDuration(200).withEndAction {
+            if (generation == loadGeneration && screen == PAGE) {
+                placeholder.visibility = View.GONE
+                setPageInteractive(true)
+            }
+        }.start()
+    }
+
+    private fun setPageInteractive(interactive: Boolean) {
+        webView?.apply {
+            if (!interactive && hasFocus()) {
+                activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+            }
+            isEnabled = interactive
+            isFocusable = interactive
+            isFocusableInTouchMode = interactive
+            descendantFocusability = if (interactive) ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            importantForAccessibility = if (interactive) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            if (!interactive) clearFocus()
+        }
+    }
+
+    private fun showNativePanel(error: Boolean) {
+        loadGeneration++
+        pendingPaintGeneration = null
+        placeholder.animate().cancel()
+        placeholder.alpha = 1f
+        placeholder.visibility = View.VISIBLE
+        setPageInteractive(false)
+        panel.visibility = View.VISIBLE
+        panel.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = if (error) dp(270) else 0 }
+        topBar.setIdentity(getString(R.string.face_computer),
+            getString(if (error) R.string.face_console_unreachable else R.string.face_connecting), false)
     }
 
     private fun loadPage(url: String) {
@@ -271,9 +377,8 @@ class ConsoleFace(
         errorDescription = description
         webView?.stopLoading()
         webView?.removeCallbacks(statusRefresh)
-        panel.visibility = View.VISIBLE
+        showNativePanel(error = true)
         panelBody.removeAllViews()
-        label(getString(R.string.console_title), 24f)
         label(getString(R.string.console_load_error, description.ifBlank { getString(R.string.console_open_error) }))
         action(R.string.console_retry) {
             loadPage(pageUrl.takeIf { ConsoleUrl.sameOrigin(configuredUrl, it) } ?: configuredUrl)
@@ -287,7 +392,7 @@ class ConsoleFace(
         historyChanged()
         webView?.stopLoading()
         webView?.removeCallbacks(statusRefresh)
-        panel.visibility = View.VISIBLE
+        showNativePanel(error = false)
         panelBody.removeAllViews()
         label(getString(if (configuredUrl.isEmpty()) R.string.console_not_set_up else R.string.console_change_address), 24f)
         label(getString(R.string.console_setup_help))
@@ -472,6 +577,9 @@ class ConsoleFace(
     }
 
     private fun disposeWebView() {
+        loadGeneration++
+        pendingPaintGeneration = null
+        placeholder.animate().cancel()
         completeFileChooser(null)
         webView?.let {
             it.removeCallbacks(statusRefresh)
@@ -503,6 +611,8 @@ class ConsoleFace(
     fun configurationChanged() {
         view.setBackgroundColor(consoleBackground())
         webView?.setBackgroundColor(consoleBackground())
+        placeholder.setBackgroundColor(consoleBackground())
+        panel.setBackgroundColor(consoleBackground())
     }
 
     private fun label(value: String, size: Float = 16f) = TextView(activity).apply {

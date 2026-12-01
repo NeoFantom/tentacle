@@ -27,14 +27,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.WindowInsets
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -52,6 +50,7 @@ import dev.tentacle.core.ServerInfo
 import dev.tentacle.core.ServerInfoParser
 import dev.tentacle.console.ConsoleFace
 import dev.tentacle.console.FaceDeck
+import dev.tentacle.console.FaceTopBar
 import dev.tentacle.console.consoleStartsInFront
 import dev.tentacle.tailnet.TailnetLogic
 import dev.tentacle.tailnet.TailnetStatus
@@ -100,7 +99,16 @@ class MainActivity : Activity() {
     private lateinit var heroText: TextView
     private lateinit var startStop: Button
     private lateinit var ways: LinearLayout
-    private lateinit var notifyInbox: Button
+    private lateinit var phoneTopBar: FaceTopBar
+    private var debugFlipsRemaining = 0
+    private val debugFlip = object : Runnable {
+        override fun run() {
+            if (!BuildConfig.DEBUG || !activityVisible || debugFlipsRemaining <= 0) return
+            faces.toggle()
+            debugFlipsRemaining--
+            if (debugFlipsRemaining > 0) faces.postDelayed(this, 1_200L)
+        }
+    }
 
     private lateinit var attentionCard: LinearLayout
     private lateinit var attentionItems: LinearLayout
@@ -240,9 +248,7 @@ class MainActivity : Activity() {
         val pendingNotes = notesPending()
         returnToConsoleAfterNotes = savedInstanceState?.getBoolean("console_after_notes")
             ?: (pendingNotes && settings.consoleUrl.isNotEmpty())
-        if (settings.consoleUrl.isNotEmpty() || savedInstanceState?.getBundle("console_face") != null) {
-            ensureConsole(savedInstanceState?.getBundle("console_face"))
-        }
+        ensureConsole(savedInstanceState?.getBundle("console_face"))
         val requestedFace = debugFace(intent) ?: true.takeIf { debugConsolePending }
         val consoleFirst = consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart,
             savedInstanceState?.getBoolean("console_front"), requestedFace, pendingNotes)
@@ -273,7 +279,7 @@ class MainActivity : Activity() {
         if (notesPending() || whatsNewDialog != null) {
             returnToConsoleAfterNotes = settings.consoleUrl.isNotEmpty()
             maybeShowWhatsNew()
-        } else if (consoleRequested) showConsole()
+        } else if (consoleRequested) showConsole(animate = requestedFace == null)
     }
 
     private fun isLauncherIntent(intent: Intent): Boolean =
@@ -314,7 +320,7 @@ class MainActivity : Activity() {
     }
 
     private fun showConsole(animate: Boolean = true) {
-        if (whatsNewDialog != null || faces.flipping) return
+        if (whatsNewDialog != null) return
         ensureConsole().syncAddress()
         faces.showConsole(true, animate)
     }
@@ -360,6 +366,16 @@ class MainActivity : Activity() {
 
     private fun handleDebugIntent(intent: Intent) {
         if (!BuildConfig.DEBUG) return
+        if (intent.hasExtra("flip_layer")) {
+            faces.debugHardwareLayer(intent.getBooleanExtra("flip_layer", false))
+            intent.removeExtra("flip_layer")
+        }
+        if (intent.hasExtra("flip_test")) {
+            debugFlipsRemaining = intent.getIntExtra("flip_test", 0).coerceAtLeast(0)
+            intent.removeExtra("flip_test")
+            faces.removeCallbacks(debugFlip)
+            if (activityVisible && debugFlipsRemaining > 0) faces.postDelayed(debugFlip, 300L)
+        }
         if (intent.hasExtra("urgent_allowed")) {
             settings.urgentAllowed = intent.getBooleanExtra("urgent_allowed", false)
             intent.removeExtra("urgent_allowed")
@@ -548,6 +564,8 @@ class MainActivity : Activity() {
         syncConsoleSettings()
         syncConsoleFace()
         activityVisible = true
+        faces.removeCallbacks(debugFlip)
+        if (BuildConfig.DEBUG && debugFlipsRemaining > 0) faces.postDelayed(debugFlip, 300L)
         consoleFace?.resume()
         updateFaceNavigation()
         AfterUpdate.cancelNotification(this)
@@ -588,6 +606,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityVisible = false
+        faces.removeCallbacks(debugFlip)
         updateFaceNavigation()
         consoleFace?.pause()
         faces.stopFlip()
@@ -671,48 +690,37 @@ class MainActivity : Activity() {
         }
         content = column().apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
         scroll.addView(content)
-        val frame = FrameLayout(this).apply {
-            clipToPadding = true
-            setBackgroundColor(color(R.color.bg))
-            addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        // Keep the scrolling viewport inside the bars, including while its content is moving.
-        frame.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            } else {
-                @Suppress("DEPRECATION")
-                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+        phoneTopBar = FaceTopBar(this).apply {
+            setIdentity(getString(R.string.this_phone), getString(R.string.face_phone_stopped, Build.MODEL), false)
+            setAlerts(getString(R.string.notify_inbox), false) {
+                startActivity(Intent(this@MainActivity, dev.tentacle.notify.NotificationHistoryActivity::class.java))
             }
-            insets
+            setSettings(getString(R.string.settings)) {
+                settingsBody.open = true
+                scrollToCard(settingsCard)
+            }
+        }
+        val phoneScreen = column().apply {
+            setBackgroundColor(color(R.color.bg))
+            addView(phoneTopBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         faces = FaceDeck(this, ::updateFaceNavigation).apply {
-            setBackgroundColor(color(R.color.bg))
-            setPhone(frame)
+            setPhone(phoneScreen)
+            prepareConsole = { ensureConsole().syncAddress() }
         }
+        window.setBackgroundDrawableResource(android.R.color.black)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.BLACK
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.BLACK
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
+            (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
         setContentView(faces)
-
-        val header = column().also { content.addView(it) }
-        header.setPadding(dp(4), dp(8), dp(4), dp(14))
-        val titleRow = row(header).apply { gravity = Gravity.CENTER_VERTICAL }
-        titleRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_phone)
-            contentDescription = getString(R.string.this_phone)
-        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
-        text(titleRow, getString(R.string.this_phone), 26f, bold = true)
-        text(header, getString(R.string.phone_identity, DeviceEnvironment.deviceName, BuildConfig.VERSION_NAME),
-            14f, secondary = true).setPadding(0, 0, 0, 0)
 
         updateBannerSection()
         heroSection()
-        notifyInbox = button(card(), getString(R.string.notify_inbox), ButtonKind.OUTLINE, fill = true) {
-            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
-        }
-        button(card(), getString(R.string.console_title), ButtonKind.OUTLINE, fill = true) {
-            showConsole()
-        }
         attentionSection()
         requestsSection()
         connectSection()
@@ -723,6 +731,8 @@ class MainActivity : Activity() {
         serverSection(connectionsBody.body)
         settingsSection()
         footerSection()
+        text(content, getString(R.string.phone_identity, DeviceEnvironment.deviceName, BuildConfig.VERSION_NAME),
+            12f, secondary = true).apply { gravity = Gravity.CENTER }
     }
 
     private fun updateBannerSection() {
@@ -1684,6 +1694,9 @@ class MainActivity : Activity() {
                 else -> AppUpdater.check(this, manual = true)
             }
         }
+        button(footer, getString(R.string.about_this_app), ButtonKind.OUTLINE, fill = true) {
+            startActivity(Intent(this, AboutActivity::class.java))
+        }
     }
 
     // ---------------------------------------------------------------- state
@@ -1751,8 +1764,12 @@ class MainActivity : Activity() {
         refreshPhoneNotifications()
         refreshSms()
         val unviewed = dev.tentacle.notify.PhoneNotifications.history(this).snapshot().current.size
-        notifyInbox.text = if (unviewed > 0) getString(R.string.notify_inbox_new, unviewed)
-            else getString(R.string.notify_inbox)
+        phoneTopBar.setIdentity(getString(R.string.this_phone),
+            getString(if (state.running) R.string.face_phone_running else R.string.face_phone_stopped, Build.MODEL), state.running)
+        phoneTopBar.setAlerts(if (unviewed > 0) getString(R.string.notify_inbox_new, unviewed)
+            else getString(R.string.notify_inbox), unviewed > 0) {
+            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
+        }
         portText.text = getString(R.string.port_value, settings.port)
         refreshNotify()
         updating = true

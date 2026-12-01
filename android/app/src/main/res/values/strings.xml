@@ -372,4 +372,38 @@
     <string name="notify_inbox_normal">Normal alert</string>
     <string name="notify_inbox_ring">Ring alert</string>
     <string name="notify_inbox_forced">Forced alert</string>
+    <string name="face_phone_running">Running · %1$s</string>
+    <string name="face_phone_stopped">Stopped · %1$s</string>
+    <string name="face_computer">Computer</string>
+    <string name="face_connecting">Connecting…</string>
+    <string name="face_console_unreachable">Can\'t reach the console</string>
+    <string name="flip_to_phone">Show this phone</string>
+    <string name="flip_to_console">Show the computer</string>
+
+    <!-- About -->
+    <string name="about_this_app">About this app</string>
+    <string name="about_title">About Tentacle</string>
+    <string name="about_intro">Tentacle is the phone app of Amoeba, a system that connects your phone and your computer in both directions.</string>
+    <string name="about_two_ways">Two directions</string>
+    <string name="about_way_console">From this phone, operate your computer\'s AI: on the console face you see your Claude Code sessions, send to them, start new ones, and open a window on the computer.</string>
+    <string name="about_way_cli">Your computer\'s AI reaches this phone through the command line: it browses and fetches phone files, reads the notifications and SMS you share (such as verification codes), transcribes call recordings, and sends alerts to this phone.</string>
+    <string name="about_links_title">Many links, the best one wins</string>
+    <string name="about_links_to_phone">The computer reaches this phone over the LAN, USB (adb forward), the built-in Tailscale node (direct WireGuard, or a DERP relay when UDP is blocked; it works while a VPN or proxy app is on), the Tailscale app, or your own server through an SSH reverse tunnel.</string>
+    <string name="about_links_choice">It tries all configured paths at once, takes the LAN or a direct path first and uses a relay only as a last resort, finds a changed Wi-Fi address without pairing again, and moves to the next path when one fails.</string>
+    <string name="about_links_to_computer">This phone reaches the computer\'s console through the console relay at the address you set.</string>
+    <string name="about_links_promise">As long as both devices are online and one of the configured paths is available, they find each other.</string>
+    <string name="about_features_title">What it can do</string>
+    <string name="about_f_console">Console: Claude Code sessions on your computer, live, with messages, attachments and new sessions</string>
+    <string name="about_f_files">Let the computer browse and fetch files on this phone (read-only)</string>
+    <string name="about_f_calls">Call recordings: the computer lists and pulls them and transcribes them locally</string>
+    <string name="about_f_codes">Verification codes from SMS (and optionally app notifications), payment codes never</string>
+    <string name="about_f_notifications">Share this phone\'s notifications with the computer (off by default)</string>
+    <string name="about_f_sms">Share SMS with the computer (off by default)</string>
+    <string name="about_f_alerts">Alerts from the computer: normal, ring or forced, with an inbox</string>
+    <string name="about_f_requests">Ask your computer for a change to this app</string>
+    <string name="about_f_updates">Updates inside the app, checked against the release signature</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_source">Open source: %1$s</string>
+    <string name="about_open_source">Open the source code</string>
+    <string name="about_own_config">Server addresses, tokens and the commands the console starts are your own configuration; nothing of that is built in.</string>
 </resources>
