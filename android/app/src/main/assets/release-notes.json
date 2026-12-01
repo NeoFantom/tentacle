@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.10.0",
       "en": [
         "In the Console, see which sub-agents a session is running and what each is doing, and start a new session in a terminal window on your computer."
       ],
