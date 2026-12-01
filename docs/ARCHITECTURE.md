@@ -298,8 +298,8 @@ skipped versions, once automatically and on demand from the main-screen footer.
 An upgrade from a version without history shows only the current version's
 notes; a fresh install records the version without opening the dialog.
 
-The main screen's **Console** button opens `ConsoleActivity`, a system
-`android.webkit.WebView` (no added dependency) showing the owner-configured
+The main screen's **Console** button flips to the console face, a system
+`android.webkit.WebView` (no added dependency, `console/ConsoleFace`) showing the owner-configured
 console address (`console_url`, app-private preferences, empty by default; set
 on the screen itself or in Settings). `:core` `ConsoleUrl` validates the address
 (http/https only, `https://` added when no scheme is given, no user info) and
@@ -316,19 +316,27 @@ rotation does not reload; main-frame load and TLS errors show a Retry / Change
 address panel (TLS errors are never bypassed). Debug builds accept
 `console_url=<url>` and `open_console=true`.
 
-With a console address set, a launcher start of `MainActivity` hands over to
-`ConsoleActivity` (the console is home); every other intent into
-`MainActivity` is unchanged. `ConsoleActivity` then also runs the update check
-and notification-listener health check that `MainActivity` runs on resume.
+`MainActivity` hosts both faces in one `FaceDeck`: the native screen ("this
+phone") and the console WebView ("the computer"). Both stay attached and
+visible, the hidden one covered and blocked from touch, focus and
+accessibility, so each is live when shown. Switching flips the deck around the
+Y axis (`:core` `cardFlipMotion`: 0→±90°, swap at the edge, ∓90→0°, 450 ms,
+opposite directions for the two ways; instant when system animations are off).
+With a console address set, a launcher start shows the console face (the
+console is home) and loads the page right away; intents for native things
+(notification taps, update flows) show the phone face, and a pending
+release-notes dialog shows on the phone face first, then flips to the console
+when closed. Back on the console face goes through the page history, then
+leaves; on the phone face it flips to the console.
 The page gets a read-only JavaScript interface `TentaclePhone` (`status()` →
 `:core` `PhoneStatus` JSON: device, app version, server running, ways in,
 unviewed alerts, available update, ordered `attention`; `open("phone" |
 "alerts" | "update")` → native screen). `:core` `ConsoleBridgePolicy` allows it
 only while the main frame is the configured console origin outside its
 `pages/` path; it exposes no files, tokens or settings. State changes are
-signalled to the page with a `tentaclephonechange` DOM event. The main screen is
-titled "This phone" with the device model; native screens opened from the
-console slide up from the bottom and slide back down when closed.
+signalled to the page with a `tentaclephonechange` DOM event; `open()` flips to
+the phone face first (and then opens the alert inbox or reveals the update).
+The main screen is titled "This phone" with the device model.
 
 After `MY_PACKAGE_REPLACED`, an update started by Tentacle within the previous
 30 minutes can reopen the main activity only when the owner has opted into the

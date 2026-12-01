@@ -50,6 +50,9 @@ networking, no VpnService, no TUN). It joins your tailnet as its own device
 (default name `tentacle-<device model>`) and accepts connections only on the
 file server's port; nothing else of the phone is exposed, and the phone token
 is still required. The protocol is plain Tailscale/WireGuard; nothing custom.
+It is inbound only: the app's own outgoing traffic (such as the Console screen
+opening a 100.x relay address) does not go through it — see
+[CONSOLE.md](CONSOLE.md), step 4.
 
 1. In the app, turn on the **Tailscale (built-in)** card under "Ways to
    connect" (the file server must be running).

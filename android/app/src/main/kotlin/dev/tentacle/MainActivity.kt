@@ -10,6 +10,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,6 +27,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -46,8 +50,9 @@ import dev.tentacle.core.RequestStore
 import dev.tentacle.core.RequestText
 import dev.tentacle.core.ServerInfo
 import dev.tentacle.core.ServerInfoParser
-import dev.tentacle.console.ConsoleActivity
-import dev.tentacle.console.PhoneNavigation
+import dev.tentacle.console.ConsoleFace
+import dev.tentacle.console.FaceDeck
+import dev.tentacle.console.consoleStartsInFront
 import dev.tentacle.tailnet.TailnetLogic
 import dev.tentacle.tailnet.TailnetStatus
 import dev.tentacle.tunnel.TunnelKeys
@@ -64,7 +69,8 @@ import dev.tentacle.update.UpdatePrompt
 import java.net.InetAddress
 
 /**
- * One screen, ordered by importance: update banner (only when an update is
+ * Hosts the live phone and console faces. The phone screen is ordered by
+ * importance: update banner (only when an update is
  * ready), status card with the single Start/Stop action and the state of each
  * way in, "needs attention" fixes (only while something is missing), compact
  * disclosures for requests, pairing, connection options and settings.
@@ -77,9 +83,11 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private lateinit var screenSections: ScreenSections
-    private var fromConsole = false
-    private var redirectedToConsole = false
+    private lateinit var faces: FaceDeck
+    private var consoleFace: ConsoleFace? = null
+    private var backCallback: OnBackInvokedCallback? = null
     private var debugConsolePending = false
+    private var returnToConsoleAfterNotes = false
 
     private lateinit var updateBanner: LinearLayout
     private lateinit var updateBannerText: TextView
@@ -214,23 +222,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
-        if (savedInstanceState == null && isLauncherIntent(intent) && settings.consoleUrl.isNotEmpty()) {
-            redirectedToConsole = true
-            if (Build.VERSION.SDK_INT >= 34) {
-                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            }
-            startActivity(Intent(this, ConsoleActivity::class.java).putExtra(ConsoleActivity.EXTRA_HOME, true))
-            finish()
-            if (Build.VERSION.SDK_INT < 34) {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
-            }
-            return
-        }
-        fromConsole = savedInstanceState?.getBoolean(FROM_CONSOLE_STATE)
-            ?: intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)
-        if (fromConsole) PhoneNavigation.configureNative(this)
+        val launcherStart = isLauncherIntent(intent)
         AfterUpdate.cancelNotification(this)
         requestStore = RequestStores.get(this)
         screenSections = ScreenSections(savedInstanceState?.getStringArrayList(SECTIONS_STATE))
@@ -244,19 +236,44 @@ class MainActivity : Activity() {
         AppUpdater.initialize(this)
         handleDebugUpdate(intent)
         handleUpdateIntent(intent)
+        debugShowWhatsNew = debugShowWhatsNew || savedInstanceState?.getBoolean("notes_open") == true
+        val pendingNotes = notesPending()
+        returnToConsoleAfterNotes = savedInstanceState?.getBoolean("console_after_notes")
+            ?: (pendingNotes && settings.consoleUrl.isNotEmpty())
+        if (settings.consoleUrl.isNotEmpty() || savedInstanceState?.getBundle("console_face") != null) {
+            ensureConsole(savedInstanceState?.getBundle("console_face"))
+        }
+        val requestedFace = debugFace(intent) ?: true.takeIf { debugConsolePending }
+        val consoleFirst = consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart,
+            savedInstanceState?.getBoolean("console_front"), requestedFace, pendingNotes)
+        debugConsolePending = false
+        if (consoleFirst) showConsole(animate = false)
+        savedInstanceState?.getInt("phone_scroll_y")?.let { position -> scroll.post { scroll.scrollTo(0, position) } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)) {
-            fromConsole = true
-            PhoneNavigation.configureNative(this)
+        faces.stopFlip()
+        val launcherStart = isLauncherIntent(intent)
+        val requestedFace = debugFace(intent)
+            ?: true.takeIf { BuildConfig.DEBUG && intent.getBooleanExtra("open_console", false) }
+        // Native entry points must reveal the phone before processing dialogs or installation.
+        if (!consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart, requestedConsole = requestedFace)) {
+            faces.showConsole(false, animate = false)
         }
         handlePhoneIntent(intent)
         handleDebugIntent(intent)
         handleDebugUpdate(intent)
+        syncConsoleFace()
         handleUpdateIntent(intent)
+        val consoleRequested = consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart,
+            requestedConsole = requestedFace)
+        debugConsolePending = false
+        if (notesPending() || whatsNewDialog != null) {
+            returnToConsoleAfterNotes = settings.consoleUrl.isNotEmpty()
+            maybeShowWhatsNew()
+        } else if (consoleRequested) showConsole()
     }
 
     private fun isLauncherIntent(intent: Intent): Boolean =
@@ -265,9 +282,80 @@ class MainActivity : Activity() {
             intent.data == null && intent.extras?.isEmpty != false
 
     private fun handlePhoneIntent(intent: Intent) {
-        if (!intent.getBooleanExtra(PhoneNavigation.EXTRA_SHOW_UPDATE, false)) return
-        intent.removeExtra(PhoneNavigation.EXTRA_SHOW_UPDATE)
+        if (!intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) return
+        intent.removeExtra(EXTRA_SHOW_UPDATE)
         scroll.post { scroll.smoothScrollTo(0, 0) }
+    }
+
+    private fun debugFace(intent: Intent): Boolean? {
+        if (!BuildConfig.DEBUG) return null
+        val face = intent.getStringExtra("show_face")
+        intent.removeExtra("show_face")
+        return when (face) { "phone" -> false; "console" -> true; else -> null }
+    }
+
+    private fun ensureConsole(state: Bundle? = null): ConsoleFace {
+        consoleFace?.let { return it }
+        val face = ConsoleFace(this, state, ::openPhoneFromConsole, ::updateFaceNavigation) {
+            syncConsoleSettings()
+            updateFaceNavigation()
+        }
+        consoleFace = face
+        faces.setConsole(face.view)
+        face.active = activityVisible && faces.consoleOnTop && !faces.flipping
+        if (activityVisible) face.resume()
+        return face
+    }
+
+    private fun syncConsoleFace() {
+        if (settings.consoleUrl.isNotEmpty()) ensureConsole()
+        consoleFace?.syncAddress()
+        updateFaceNavigation()
+    }
+
+    private fun showConsole(animate: Boolean = true) {
+        if (whatsNewDialog != null || faces.flipping) return
+        ensureConsole().syncAddress()
+        faces.showConsole(true, animate)
+    }
+
+    private fun openPhoneFromConsole(target: String) {
+        if (faces.flipping || !faces.consoleOnTop) return
+        faces.showConsole(false) {
+            when (target) {
+                "alerts" -> startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
+                "update" -> scroll.post { scroll.smoothScrollTo(0, 0) }
+            }
+        }
+    }
+
+    private fun handleFaceBack(): Boolean {
+        if (faces.flipping) return true
+        if (faces.consoleOnTop) {
+            val console = consoleFace ?: return false
+            if (!console.canGoBack()) return false
+            console.goBack()
+            return true
+        }
+        if (settings.consoleUrl.isEmpty()) return false
+        showConsole()
+        return true
+    }
+
+    private fun updateFaceNavigation() {
+        if (!::faces.isInitialized) return
+        consoleFace?.active = activityVisible && faces.consoleOnTop && !faces.flipping
+        if (Build.VERSION.SDK_INT < 33) return
+        val needed = activityVisible && (faces.flipping ||
+            if (faces.consoleOnTop) consoleFace?.canGoBack() == true else settings.consoleUrl.isNotEmpty())
+        if (needed && backCallback == null) {
+            val callback = OnBackInvokedCallback { handleFaceBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        } else if (!needed) {
+            backCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
+            backCallback = null
+        }
     }
 
     private fun handleDebugIntent(intent: Intent) {
@@ -457,9 +545,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (redirectedToConsole) return
         syncConsoleSettings()
+        syncConsoleFace()
         activityVisible = true
+        consoleFace?.resume()
+        updateFaceNavigation()
         AfterUpdate.cancelNotification(this)
         maybeShowWhatsNew()
         ServerService.refreshNotificationChannel(this)
@@ -494,19 +584,13 @@ class MainActivity : Activity() {
         scroll.removeCallbacks(requestRefresh)
         scroll.post(requestRefresh)
         refreshRequests()
-        if (BuildConfig.DEBUG && debugConsolePending) {
-            debugConsolePending = false
-            // Let delivery of a reused activity's intent finish before opening the console.
-            scroll.post { if (fromConsole) finish() else PhoneNavigation.openConsole(this) }
-        }
     }
 
     override fun onPause() {
-        if (redirectedToConsole) {
-            super.onPause()
-            return
-        }
         activityVisible = false
+        updateFaceNavigation()
+        consoleFace?.pause()
+        faces.stopFlip()
         updatePromptDialog?.dismiss()
         updatePromptDialog = null
         tunnelSubscription?.close()
@@ -527,19 +611,44 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (redirectedToConsole) {
-            super.onSaveInstanceState(outState)
-            return
-        }
         if (::requestText.isInitialized) outState.putString(REQUEST_DRAFT_STATE, requestText.text.toString())
         outState.putStringArrayList(SECTIONS_STATE, screenSections.snapshot())
-        outState.putBoolean(FROM_CONSOLE_STATE, fromConsole)
+        outState.putBoolean("console_front", faces.savedConsoleOnTop)
+        outState.putBundle("console_face", consoleFace?.saveState())
+        outState.putInt("phone_scroll_y", scroll.scrollY)
+        outState.putBoolean("notes_open", whatsNewDialog != null)
+        outState.putBoolean("console_after_notes", returnToConsoleAfterNotes)
         super.onSaveInstanceState(outState)
     }
 
-    override fun finish() {
-        super.finish()
-        if (fromConsole) PhoneNavigation.nativeFinished(this)
+    override fun onDestroy() {
+        faces.stopFlip()
+        whatsNewDialog?.setOnDismissListener(null)
+        whatsNewDialog?.dismiss()
+        whatsNewDialog = null
+        consoleFace?.destroy()
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        faces.stopFlip(complete = true)
+        consoleFace?.configurationChanged()
+        faces.requestApplyInsets()
+        // The native layout uses match-parent/weighted rows and reflows without rebuilding it.
+        scroll.requestLayout()
+    }
+
+    @Deprecated("Framework result API for API 26 compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        consoleFace?.onActivityResult(requestCode, resultCode, data)
+    }
+
+    @Deprecated("Framework fallback for Android 12 and earlier")
+    override fun onBackPressed() {
+        if (Build.VERSION.SDK_INT >= 33) { super.onBackPressed(); return }
+        if (!handleFaceBack()) super.onBackPressed()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -569,11 +678,21 @@ class MainActivity : Activity() {
         }
         // Keep the scrolling viewport inside the bars, including while its content is moving.
         frame.setOnApplyWindowInsetsListener { view, insets ->
-            view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
             insets
         }
-        setContentView(frame)
+        faces = FaceDeck(this, ::updateFaceNavigation).apply {
+            setBackgroundColor(color(R.color.bg))
+            setPhone(frame)
+        }
+        setContentView(faces)
 
         val header = column().also { content.addView(it) }
         header.setPadding(dp(4), dp(8), dp(4), dp(14))
@@ -589,13 +708,10 @@ class MainActivity : Activity() {
         updateBannerSection()
         heroSection()
         notifyInbox = button(card(), getString(R.string.notify_inbox), ButtonKind.OUTLINE, fill = true) {
-            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java).apply {
-                if (fromConsole) putExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, true)
-            })
-            if (fromConsole) PhoneNavigation.nativeOpened(this)
+            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
         }
         button(card(), getString(R.string.console_title), ButtonKind.OUTLINE, fill = true) {
-            if (fromConsole) finish() else PhoneNavigation.openConsole(this)
+            showConsole()
         }
         attentionSection()
         requestsSection()
@@ -1030,6 +1146,7 @@ class MainActivity : Activity() {
                 lastConsoleUrl = normalized
                 consoleUrlField.setText(normalized)
                 updateConsoleUrlText()
+                syncConsoleFace()
             }
         }
         button(consoleActions, getString(R.string.clear), ButtonKind.OUTLINE, fill = true) {
@@ -1038,6 +1155,7 @@ class MainActivity : Activity() {
             consoleUrlField.setText("")
             consoleUrlField.error = null
             updateConsoleUrlText()
+            syncConsoleFace()
         }
         val portRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL }
         portText = text(portRow, "", 15f).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
@@ -1820,21 +1938,26 @@ class MainActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
+    private fun notesPending(): Boolean {
+        if (debugShowWhatsNew) return true
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return AfterUpdatePolicy.shouldShowNotes(BuildConfig.VERSION_NAME, settings.notesShownVersion,
+            previousInstalledVersion(), info.firstInstallTime, info.lastUpdateTime, afterUpdate)
+    }
+
+    @Suppress("DEPRECATION")
     private fun maybeShowWhatsNew() {
         if (!activityVisible || isFinishing || isDestroyed || whatsNewDialog != null) return
-        if (debugShowWhatsNew) {
+        if (notesPending()) {
             debugShowWhatsNew = false
+            returnToConsoleAfterNotes = settings.consoleUrl.isNotEmpty()
             showWhatsNew()
-        } else if (settings.notesShownVersion != BuildConfig.VERSION_NAME) {
-            val info = packageManager.getPackageInfo(packageName, 0)
-            if (AfterUpdatePolicy.shouldShowNotes(BuildConfig.VERSION_NAME, settings.notesShownVersion,
-                    previousInstalledVersion(), info.firstInstallTime, info.lastUpdateTime, afterUpdate)) showWhatsNew()
-            else settings.notesShownVersion = BuildConfig.VERSION_NAME
-        }
+        } else settings.notesShownVersion = BuildConfig.VERSION_NAME
     }
 
     private fun showWhatsNew() {
         if (isFinishing || isDestroyed || whatsNewDialog != null) return
+        faces.showConsole(false, animate = false)
         updatePromptDialog?.dismiss()
         val previous = previousInstalledVersion()
         val notes = assets.open("release-notes.json").bufferedReader().use {
@@ -1862,7 +1985,13 @@ class MainActivity : Activity() {
             }.setNegativeButton(R.string.update_reopen_dismiss) { _, _ -> settings.updateReopenHintDismissed = true }
         }
         whatsNewDialog = builder.create().also { dialog ->
-            dialog.setOnDismissListener { if (whatsNewDialog === dialog) whatsNewDialog = null }
+            dialog.setOnDismissListener {
+                if (whatsNewDialog === dialog) whatsNewDialog = null
+                if (returnToConsoleAfterNotes && !isFinishing && !isDestroyed) {
+                    returnToConsoleAfterNotes = false
+                    if (settings.consoleUrl.isNotEmpty()) showConsole()
+                }
+            }
             dialog.show()
             settings.notesShownVersion = BuildConfig.VERSION_NAME
         }
@@ -2408,7 +2537,7 @@ class MainActivity : Activity() {
         const val SMS_READ_PERMISSION_REQUEST = 4
         const val REQUEST_DRAFT_STATE = "request_draft"
         const val SECTIONS_STATE = "screen_sections"
-        const val FROM_CONSOLE_STATE = "from_console"
+        const val EXTRA_SHOW_UPDATE = "show_update"
         const val REQUEST_REFRESH_MS = 10_000L
     }
 }

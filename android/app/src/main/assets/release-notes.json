@@ -1,6 +1,17 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "The phone screen and the Console are now two faces of one card: switching between them flips the screen over to the live view on the other side.",
+        "The Console has a new orange-yellow look that matches the app's style, so the computer and this phone look like siblings."
+      ],
+      "zh": [
+        "手机界面和控制台现在是一张卡片的两面：切换时整个屏幕翻转过去，另一面就是实时的界面。",
+        "控制台换成与应用同一风格的橙黄配色：电脑和这台手机看起来像一对兄弟。"
+      ]
+    },
+    {
       "version": "0.11.0",
       "en": [
         "With a console address set, Tentacle opens straight into the Console, and Back first closes the open panel or dialog there.",

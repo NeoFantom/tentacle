@@ -31,8 +31,10 @@ computer with Claude Code                 relay (any host the phone can reach)  
   in-flight messages in memory only. On disk it stores the sha256 of each login
   cookie and its expiry (`<state_dir>/logins.json`); the config holds a scrypt
   hash of the password and the sha256 of the agent token.
-- Both can run on the same computer when the phone reaches it over the LAN or
-  Tailscale. Otherwise run the relay on a server you control behind HTTPS.
+- Both can run on the same computer when the phone reaches it over the LAN, or
+  over Tailscale with the Tailscale app running on the phone (see the note in
+  step 4 about Tentacle's built-in Tailscale). Otherwise run the relay on a
+  server you control behind HTTPS.
 
 ## Install
 
@@ -123,18 +125,33 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    `systemctl --user enable --now tentacle-console-agent`.
 
 4. Phone: **Settings → Console → Console address**, enter the relay's web
-   address (for example `https://example.com/console/`, or
-   `http://100.64.0.1:9876/` over Tailscale), Save, then open **Console** on the
-   main screen and log in with the password. The login is remembered.
+   address (for example `https://example.com/console/`, or a LAN address such
+   as `http://192.168.1.20:9876/`), Save, then open **Console** on the main
+   screen and log in with the password. The login is remembered.
+
+   **Tailscale addresses (100.x) need the Tailscale app on the phone.**
+   Tentacle's built-in Tailscale only lets the computer reach the phone's file
+   server; it does not carry the app's own outgoing traffic, so the Console
+   screen cannot open a 100.x address through it. With built-in Tailscale, put
+   the relay on a public HTTPS address or on the LAN; to use a tailnet address
+   such as `http://100.64.0.1:9876/`, run the Tailscale app (a VPN) on the
+   phone.
 
 ## Two machines, one phone
 
-The console is a window onto **the computer**: its drawer header shows a monitor
-glyph and the computer's name (`display_name` in `[console.agent]`, default the
-host name), and it keeps its own warm "desktop app" look. Tentacle's native
-screens are **this phone**: titled "This phone" with the device model, in the
-app's Material style. Moving from the console to the phone screens slides them
-up from the bottom (picking up the phone); going back slides them down.
+The console and Tentacle's native screens are siblings: the same type,
+shapes, neutrals and header structure (a device glyph, the device's name, its
+status), with one accent each. The console is **the computer** — orange-yellow,
+a monitor glyph and the computer's name (`display_name` in `[console.agent]`,
+default the host name). The native screens are **this phone** — blue with green
+status, a phone glyph, "This phone" and the device model.
+
+In the app the two are the two faces of one card. Both stay live: the console
+page loads in the background when the app starts, and the phone screen stays
+alive while the console is in front. Switching between them flips the whole
+screen 180° around its vertical axis (console → phone turns one way, phone →
+console the other), showing the live interface on the other side; with system
+animations turned off the switch is instant.
 
 Inside the app:
 
@@ -146,7 +163,8 @@ Inside the app:
   ordinary browser history entries, so Back works the same in a phone browser.
 - **"This phone"** at the bottom of the session drawer shows the phone side —
   service running or stopped, which ways in are up, new alerts from the
-  computer, an available update — and opens the phone screens. A dot on
+  computer, an available update — and flips to the phone face. Back on the
+  phone face flips back to the console. A dot on
   "☰ Select session" means something there needs you.
 - **Attention pill**: when the phone side needs you (an alert from
   `tentacle notify`, the phone service stopped or without a way in, an update),

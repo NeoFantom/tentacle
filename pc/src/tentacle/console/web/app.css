@@ -1,36 +1,47 @@
+/* Sibling of the Tentacle phone app: same shapes, type and neutrals; the computer's accent is orange-yellow
+   where the phone's is blue. Light values first; dark values below. */
 :root {
-  --bg: #f6f5f2;
+  --bg: #f4f3f1;
   --panel: #ffffff;
-  --side: #efede8;
-  --ink: #1d1d1b;
-  --muted: #6b6a66;
-  --line: #dddad3;
-  --accent: #b5562b;
-  --me: #e9eef7;
-  --me-line: #c9d5ea;
-  --peer: #f3ecdf;
-  --code: #f1efea;
-  --ok: #3c8a4a;
-  --busy: #c58a17;
-  --err: #b3261e;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  --side: #efedea;
+  --ink: #1c1b19;
+  --muted: #645f58;
+  --line: #e4e0da;
+  --accent: #9a5600;          /* text and outlines in the accent colour (readable on white) */
+  --primary: #f4a62a;         /* filled buttons */
+  --on-primary: #2a1700;
+  --accent-bg: #ffecc8;       /* containers */
+  --on-accent-bg: #5a3300;
+  --me: #fff3dd;
+  --me-line: #f1d6a6;
+  --peer: #f1efeb;
+  --code: #f0eeea;
+  --ok: #1e8e3e;
+  --busy: #c27c00;
+  --err: #c5221f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .05);
+  --radius: 16px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1b1b1a; --panel: #232322; --side: #191918; --ink: #e8e6e1; --muted: #9b9890; --line: #3a3936;
-    --accent: #e08a5c; --me: #253043; --me-line: #34445e; --peer: #352f25; --code: #2b2a28; --shadow: none;
+    --bg: #141311; --panel: #1e1c1a; --side: #191816; --ink: #ece7e0; --muted: #aba49a; --line: #34302b;
+    --accent: #ffb95c; --primary: #ffb95c; --on-primary: #3a2200; --accent-bg: #3a2a10; --on-accent-bg: #ffddb0;
+    --me: #33270f; --me-line: #4a3816; --peer: #262420; --code: #2a2724; --ok: #6dd58c; --busy: #ffb95c; --err: #f2948f;
+    --shadow: none;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #1b1b1a; --panel: #232322; --side: #191918; --ink: #e8e6e1; --muted: #9b9890; --line: #3a3936;
-  --accent: #e08a5c; --me: #253043; --me-line: #34445e; --peer: #352f25; --code: #2b2a28; --shadow: none;
+  --bg: #141311; --panel: #1e1c1a; --side: #191816; --ink: #ece7e0; --muted: #aba49a; --line: #34302b;
+  --accent: #ffb95c; --primary: #ffb95c; --on-primary: #3a2200; --accent-bg: #3a2a10; --on-accent-bg: #ffddb0;
+  --me: #33270f; --me-line: #4a3816; --peer: #262420; --code: #2a2724; --ok: #6dd58c; --busy: #ffb95c; --err: #f2948f;
+  --shadow: none;
 }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg); color: var(--ink);
-  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  font: 15px/1.6 Roboto, "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -258,7 +269,7 @@ html, body { overflow-x: hidden; }
   .wide-only { display: none; } .narrow-only { display: inline; }
   .menu {
     display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 14px;
-    background: var(--accent); border-color: var(--accent); color: #fff; font-size: 15px; font-weight: 600; border-radius: 10px;
+    background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 600; border-radius: 999px;
   }
   .conv-head { flex-wrap: wrap; padding: 8px 12px; gap: 6px 10px; padding-top: max(8px, env(safe-area-inset-top)); }
   .conv-tools { margin-left: auto; }
@@ -331,3 +342,29 @@ html, body { overflow-x: hidden; }
 .phone-pill.small { overflow: visible; }
 .phone-pill.small::after { content: ""; position: absolute; inset: -14px; }   /* a finger-sized target for the dot */
 .app.drawer .phone-pill { display: none; }   /* the drawer's phone card says the same */
+
+/* ---------- Sibling look: shapes shared with the phone app ---------- */
+.login-card, .dlg { border-radius: 20px; }
+.login-card input, .dlg input, .dlg select, .dlg textarea { border-radius: 12px; background: var(--panel); }
+.login-card button, .dlg-btns button, .composer button, .new-pill { background: var(--primary); color: var(--on-primary); border-radius: 999px; font-weight: 600; }
+.dlg-btns button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.dlg-btns button.danger { background: var(--err); color: #fff; }
+.composer .expand { border-radius: 999px; }
+.composer textarea { border-radius: 20px; background: var(--panel); }
+.msg { border-radius: var(--radius); }
+.msg.ai { border-radius: var(--radius); }
+.sess { border-radius: 14px; }
+.sess.active { border-color: var(--me-line); background: var(--accent-bg); color: var(--on-accent-bg); }
+.sess.active .sess-sub, .sess.active .sess-last { color: var(--on-accent-bg); opacity: .8; }
+.badge { border-radius: 999px; padding: 0 8px; }
+.pbtn, .fold-btn, .more button { border-radius: 999px; }
+.pbtn.main { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.attach-menu { border-radius: 16px; }
+.new-sess { color: var(--accent); }
+.brand .ico { color: var(--accent); }
+.agents-sum { color: var(--muted); }
+.agents.active .agents-sum { color: var(--accent); font-weight: 600; }
+.banner { border-radius: 12px; }
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) {
+  .msg { border-radius: 14px; }
+}
