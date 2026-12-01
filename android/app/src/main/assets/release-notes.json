@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.11.0",
       "en": [
         "With a console address set, Tentacle opens straight into the Console, and Back first closes the open panel or dialog there.",
         "“This phone” at the bottom of the session list, and a small pill at the top when something needs you, take you to the phone's status, alerts and updates.",
