@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "0.10.1",
+      "en": [
+        "The console page loads its newest version right after an update, even behind a caching proxy."
+      ],
+      "zh": [
+        "控制台网页更新后会立即加载新版本，即使经过有缓存的代理也一样。"
+      ]
+    },
+    {
       "version": "0.10.0",
       "en": [
         "In the Console, see which sub-agents a session is running and what each is doing, and start a new session in a terminal window on your computer."

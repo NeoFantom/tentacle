@@ -154,7 +154,7 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_login_and_static(self):
         status, headers, body = await asyncio.to_thread(_http, self.base)
         self.assertEqual(status, 200)
-        self.assertIn(b"app.js", body)
+        self.assertRegex(body, rb'src="app\.js\?v=[0-9a-f]{12}"')     # cache-busting asset URLs
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         status, headers, _ = await asyncio.to_thread(_http, self.base + "app.js", {"If-None-Match": "x"})
         self.assertEqual(status, 200)

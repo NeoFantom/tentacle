@@ -38,6 +38,7 @@ def add_commands(sub) -> None:
 
 def _logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("websockets").setLevel(logging.WARNING)   # one line per HTTP request otherwise
 
 
 def _need_websockets() -> bool:

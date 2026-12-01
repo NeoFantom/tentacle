@@ -274,6 +274,16 @@ class Relay:
         return _response(200, p.read_bytes(), ctype, {"Content-Security-Policy": PAGE_CSP,
                                                       "Cache-Control": "private, no-cache"})
 
+    def _versioned(self, html: bytes) -> bytes:
+        """Point index.html at app.js/app.css with a content hash in the query, so a CDN or browser
+        that caches scripts for hours (ignoring no-cache) still picks up a new version at once."""
+        for name in ("app.js", "app.css"):
+            f = self.web_root / name
+            if f.is_file():
+                v = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+                html = html.replace(f'"{name}"'.encode(), f'"{name}?v={v}"'.encode())
+        return html
+
     def _static(self, rel: str, headers) -> Response:
         if "\\" in rel or "\0" in rel or any(part in ("", ".", "..") or part.startswith(".")
                                              for part in rel.split("/")):
@@ -286,6 +296,8 @@ class Relay:
             if not p.is_relative_to(self.web_root) or not p.is_file():
                 return _text(404, "not found")
             body = p.read_bytes()
+            if rel == "index.html":
+                body = self._versioned(body)
             etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
             hit = (body, etag, CONTENT_TYPES.get(p.suffix.lower(), "application/octet-stream"))
             self.static[rel] = hit

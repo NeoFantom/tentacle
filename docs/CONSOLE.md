@@ -279,6 +279,9 @@ was ported from, so the agent also works with a relay of that tool.
   and sanitises rendered Markdown with DOMPurify. Third-party code bundled with
   the page: marked, DOMPurify and KaTeX (see
   `pc/src/tentacle/console/web/vendor/LICENSES.md`).
+- `index.html` refers to `app.js` and `app.css` with a content hash in the
+  query, so a CDN or browser that caches scripts for hours (some rewrite
+  `Cache-Control`) still loads a new version right after an update.
 - The phone's Console screen keeps links to the console's own origin inside the
   app and opens every other link in the system browser.
 
