@@ -226,8 +226,9 @@ token can read all SMS while sharing is on. See [SMS sharing](docs/SMS.md).
 The app's **Console** screen shows a small web console for the Claude Code
 sessions on your computer: live session list, full history, messages and
 attachments typed into a session as your own input (sessions must run inside
-tmux), a five-second recall window, background sessions started from named
-launch commands you configure, and exiting a session. A computer-side agent
+tmux), a five-second recall window, a panel of the session's running
+sub-agents, new sessions from named launch commands you configure (in the
+background or in a terminal window on the computer), and exiting a session. A computer-side agent
 connects out to a relay you run; the relay serves the page behind a password.
 
 ```bash
@@ -509,7 +510,7 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 
 ### Claude Code 控制台（可选）
 
-应用主界面的 **控制台** 会在应用内打开一个网页控制台，用来查看和操作电脑上的 Claude Code 会话：活着的会话列表、完整历史、发消息和附件（经 tmux 输入，等同本人打字，因此会话需在 tmux 中运行）、5 秒内可撤回、用自己配置的启动命令新建后台会话、退出会话。电脑端运行 `tentacle console agent`，主动连到你自己运行的 `tentacle console relay`；relay 提供网页并用口令登录。安装：`pc/.venv/bin/pip install -e './pc[console]'`；用 `tentacle console password` 和 `tentacle console token` 生成口令哈希与代理令牌，在应用 **设置 → 控制台** 中填写 relay 的网址。服务器地址、令牌和启动命令都在配置文件里，不写进代码。详见 [Claude Code 控制台](docs/CONSOLE.md)。
+应用主界面的 **控制台** 会在应用内打开一个网页控制台，用来查看和操作电脑上的 Claude Code 会话：活着的会话列表、完整历史、发消息和附件（经 tmux 输入，等同本人打字，因此会话需在 tmux 中运行）、5 秒内可撤回、子代理面板（正在跑的子代理及其当前动作）、用自己配置的启动命令新建会话（后台运行，或在电脑上打开一个终端窗口）、退出会话。电脑端运行 `tentacle console agent`，主动连到你自己运行的 `tentacle console relay`；relay 提供网页并用口令登录。安装：`pc/.venv/bin/pip install -e './pc[console]'`；用 `tentacle console password` 和 `tentacle console token` 生成口令哈希与代理令牌，在应用 **设置 → 控制台** 中填写 relay 的网址。服务器地址、令牌和启动命令都在配置文件里，不写进代码。详见 [Claude Code 控制台](docs/CONSOLE.md)。
 
 ### 配置与缓存
 

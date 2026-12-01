@@ -191,12 +191,14 @@ class ConsoleRelayConfig:
     password_hash: str = ""         # `tentacle console password`
     agent_token_sha256: str = ""    # `tentacle console token`
     state_dir: str = ""             # login cookies; empty = <storage.data_dir>/console-relay
+    pages_dir: str = ""             # optional static pages served at <base>pages/<name>/ to logged-in users
     login_days: int = 90
     max_upload_mb: int = 30
 
     def __post_init__(self) -> None:
         where = "console.relay"
-        _check_str_fields(self, where, ("listen", "base_path", "password_hash", "agent_token_sha256", "state_dir"))
+        _check_str_fields(self, where, ("listen", "base_path", "password_hash", "agent_token_sha256", "state_dir",
+                                        "pages_dir"))
         host, sep, port = self.listen.rpartition(":")
         if not sep or not host or not port.isdigit() or not 0 <= int(port) < 65536:
             raise ConfigError(f"[{where}] listen must be HOST:PORT")
@@ -232,11 +234,13 @@ class ConsoleAgentConfig:
     token_env: str = ""
     use_system_proxy: bool = False
     claude_dirs: list[str] = field(default_factory=lambda: ["~/.claude"])
+    claude_dir_labels: dict[str, str] = field(default_factory=dict)   # e.g. {"~/.claude-work" = "work"}
     launch_shell: list[str] = field(default_factory=lambda: ["bash", "-ic"])
     launch: list[Any] = field(default_factory=lambda: [ConsoleLaunch("claude", "claude")])
     dir_roots: list[str] = field(default_factory=list)
     background_tmux_socket: str = "tentacle-console"
     max_background: int = 6
+    window_command: list[str] = field(default_factory=list)   # opens a terminal window; {cwd} {script} {command}
     upload_dir: str = ""            # empty = <storage.data_dir>/console-uploads
     hold_s: float = 5
 
@@ -250,6 +254,9 @@ class ConsoleAgentConfig:
             value = getattr(self, name)
             if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
                 raise ConfigError(f"[{where}] {name} must be an array of non-empty strings")
+        if (not isinstance(self.claude_dir_labels, dict)
+                or not all(isinstance(k, str) and isinstance(v, str) for k, v in self.claude_dir_labels.items())):
+            raise ConfigError(f"[{where}] claude_dir_labels must be a table of strings")
         if (not isinstance(self.launch_shell, list) or not self.launch_shell
                 or not all(isinstance(x, str) and x for x in self.launch_shell)):
             raise ConfigError(f"[{where}] launch_shell must be a non-empty array of non-empty strings")
@@ -266,6 +273,11 @@ class ConsoleAgentConfig:
         if len({x.name for x in items}) != len(items):
             raise ConfigError(f"[{where}] launch names must be unique")
         self.launch = items
+        if not isinstance(self.window_command, list) or not all(isinstance(x, str) for x in self.window_command):
+            raise ConfigError(f"[{where}] window_command must be an array of strings")
+        if self.window_command and not any(
+                k in x for x in self.window_command for k in ("{script}", "{command}")):
+            raise ConfigError(f"[{where}] window_command must contain {{script}} or {{command}}")
         if not self.background_tmux_socket or "/" in self.background_tmux_socket:
             raise ConfigError(f"[{where}] background_tmux_socket must be a plain name")
         _check_positive(self.max_background, where, "max_background", integer=True)
@@ -280,6 +292,14 @@ class ConsoleAgentConfig:
     @property
     def claude_dir_patterns(self) -> list[str]:
         return [_expand(p) for p in self.claude_dirs]
+
+    def label_for(self, claude_dir: str) -> str:
+        """Display name of a Claude config dir: its configured label, else its name without the dot."""
+        real = os.path.realpath(claude_dir)
+        for k, v in self.claude_dir_labels.items():
+            if os.path.realpath(_expand(k)) == real:
+                return v
+        return os.path.basename(claude_dir.rstrip("/")).lstrip(".") or claude_dir
 
     @property
     def dir_root_paths(self) -> list[str]:

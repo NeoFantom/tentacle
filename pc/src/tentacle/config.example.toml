@@ -107,6 +107,7 @@ base_path = "/"                # e.g. "/console/" when a reverse proxy serves it
 password_hash = ""             # web login; generate with `tentacle console password`
 agent_token_sha256 = ""        # from `tentacle console token`
 state_dir = ""                 # login cookies; empty = <data_dir>/console-relay
+pages_dir = ""                 # optional: static pages for logged-in users at <base_path>pages/<name>/
 login_days = 90
 max_upload_mb = 30             # attachments per message
 
@@ -117,10 +118,18 @@ token_file = ""
 token_env = ""
 use_system_proxy = false
 claude_dirs = ["~/.claude"]    # Claude Code config dirs to scan; globs allowed, e.g. ["~/.claude*"]
+claude_dir_labels = {}         # names shown in the session list, e.g. { "~/.claude-work" = "work" }
 launch_shell = ["bash", "-ic"] # runs each launch command; -i makes ~/.bashrc functions and aliases available
 dir_roots = []                 # directories whose subdirectories are offered for new sessions, e.g. ["~/projects"]
 background_tmux_socket = "tentacle-console"   # background sessions run in `tmux -L <this>`
 max_background = 6
+# "Open a window on the computer" for new sessions; empty hides the option. A list of
+# arguments with placeholders {cwd}, {script} (a shell script that cd's there and runs
+# the launch command) and {command} (the same as one shell command line). Examples:
+#   ["gnome-terminal", "--working-directory={cwd}", "--", "bash", "-i", "{script}"]
+#   Windows Terminal from WSL:
+#   ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
+window_command = []
 upload_dir = ""                # attachments sent from the console; empty = <data_dir>/console-uploads
 hold_s = 5                     # seconds a sent message waits before it is typed in (recall window)
 

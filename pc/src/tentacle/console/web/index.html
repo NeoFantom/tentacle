@@ -47,6 +47,10 @@
         <button id="collapse-all" class="link" data-i18n="collapseAll" data-i18n-title="collapseAllTitle" title="Collapse all replies">Collapse all</button>
       </div>
     </header>
+    <div id="agents" class="agents" hidden>
+      <button id="agents-sum" class="agents-sum" type="button" aria-expanded="false"></button>
+      <div id="agents-list" class="agents-list" hidden></div>
+    </div>
     <div id="scroller" class="scroller">
       <div class="wrap">
         <div id="more" class="more" hidden><button id="more-btn" data-i18n="loadEarlier">Load 20 earlier turns</button></div>
@@ -84,8 +88,12 @@
 
 <dialog id="new-dlg" class="dlg">
   <form id="new-form" method="dialog">
-    <h2 data-i18n="newBackgroundSession">New background session</h2>
-    <p class="dlg-note" data-i18n="newSessionNote">Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.</p>
+    <h2 data-i18n="newSession">New session</h2>
+    <div id="ns-mode" class="ns-mode" hidden>
+      <label><input type="radio" name="ns-mode" value="background" checked> <span data-i18n="modeBackground">In the background</span></label>
+      <label><input type="radio" name="ns-mode" value="window"> <span data-i18n="modeWindow">Open a window on the computer</span></label>
+    </div>
+    <p id="ns-note" class="dlg-note" data-i18n="newSessionNote">Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.</p>
     <label><span data-i18n="command">Command</span><select id="ns-account"></select></label>
     <label><span data-i18n="workingDirectory">Working directory (an existing absolute path on the computer)</span><input id="ns-cwd" autocomplete="off" spellcheck="false" data-i18n-placeholder="workingDirectoryPlaceholder" placeholder="~/projects/…" required></label>
     <div id="ns-dirs" class="ns-dirs"></div>

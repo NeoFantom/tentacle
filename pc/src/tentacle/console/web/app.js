@@ -82,6 +82,13 @@
       "expandReply": "Expand ({n} reply segments)",
       "listSeparator": ", ",
       "toolCall": "1 tool call: {names}",
+      "agentsRunning": "{n} sub-agents running",
+      "agentsRunningOne": "1 sub-agent running",
+      "agentsNone": "No sub-agents running",
+      "agentsFinished": "{n} finished",
+      "agentsFinishedList": "Finished ({n})",
+      "agentRan": "ran {d}",
+      "agentFor": "{d}",
       "toolCalls": "{n} tool calls: {names}",
       "toolErrors": " ({n} failed)",
       "collapseTurn": "Collapse this turn ↑",
@@ -136,6 +143,10 @@
       "sendTitle": "Send (Ctrl+Enter)",
       "send": "Send",
       "newBackgroundSession": "New background session",
+      "newSession": "New session",
+      "modeBackground": "In the background",
+      "modeWindow": "Open a window on the computer",
+      "newWindowNote": "Opens a terminal window on the computer running the command in this directory. If the command runs Claude Code inside tmux, you can send messages to it from here too.",
       "newSessionNote": "Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.",
       "command": "Command",
       "workingDirectory": "Working directory (an existing absolute path on the computer)",
@@ -226,6 +237,13 @@
       "expandReply": "展开（{n} 段回复）",
       "listSeparator": "、",
       "toolCall": "1 个工具调用：{names}",
+      "agentsRunning": "{n} 个子代理在跑",
+      "agentsRunningOne": "1 个子代理在跑",
+      "agentsNone": "没有子代理在跑",
+      "agentsFinished": "{n} 个已结束",
+      "agentsFinishedList": "已结束（{n}）",
+      "agentRan": "跑了 {d}",
+      "agentFor": "{d}",
       "toolCalls": "{n} 个工具调用：{names}",
       "toolErrors": "（{n} 个出错）",
       "collapseTurn": "收起这一轮 ↑",
@@ -280,6 +298,10 @@
       "sendTitle": "发送（Ctrl+Enter）",
       "send": "发送",
       "newBackgroundSession": "新建后台会话",
+      "newSession": "新建会话",
+      "modeBackground": "在后台运行",
+      "modeWindow": "在电脑上打开一个窗口",
+      "newWindowNote": "在电脑上打开一个终端窗口，在这个目录里运行所选命令。如果它在 tmux 里运行 Claude Code，也可以从这里给它发消息。",
       "newSessionNote": "在电脑上后台启动 Claude Code（使用独立的 tmux 服务器，不显示在任何终端窗口中）。你发送的消息会作为你自己的输入键入其中。",
       "command": "启动命令",
       "workingDirectory": "工作目录（电脑上已存在的绝对路径）",
@@ -460,6 +482,7 @@
     }
     else if (m.t === "events") { if (m.key === S.cur) addEvents(m.events, "live"); }
     else if (m.t === "pending") applyList(m.key, m.items);
+    else if (m.t === "agents") { if (m.key === S.cur) setAgents(m.agents, m.now); }
     else if (m.t === "reply") {
       const w = S.waits.get(m.rid);
       if (!w) return;
@@ -529,6 +552,7 @@
     if (S.cur !== null) S.drafts[S.cur] = $("#input").value;
     S.cur = key; S.lastName = "";
     S.ev = new Map(); S.minSeq = null; S.more = false; S.details = new Map(); S.dom = new Map();
+    S.agents = []; S.agentsOpen = false; renderAgents();
     S.foldedTurns = new Set(); S.foldedMsgs = new Set(); S.unfoldedMsgs = new Set(); S.openTools = new Set();
     store.set("console.cur", key);
     if (!fromHash) history.replaceState(null, "", `#s/${key}`);
@@ -585,6 +609,7 @@
       S.more = d.more;
       addEvents(d.events, initial ? "initial" : "older");
       if (initial) applyList(key, d.pending || []);
+      if (initial) setAgents(d.agents || [], d.now);
     } catch (e) {
       if (key === S.cur) { $("#empty").hidden = false; $("#empty").textContent = t("historyError", { error: e.message }); }
     } finally {
@@ -1128,10 +1153,17 @@
       nsDirs = d.dirs || []; nsHome = d.home || "";
       const sel = $("#ns-account"), last = store.get("console.newAccount");
       sel.innerHTML = (d.accounts || []).map((a) => `<option${a === last ? " selected" : ""}>${esc(a)}</option>`).join("");
+      $("#ns-mode").hidden = !d.window;
+      const lastMode = d.window ? store.get("console.newMode") : null;
+      for (const r of document.querySelectorAll('input[name="ns-mode"]')) r.checked = r.value === (lastMode || "background");
+      nsNote();
       if (!$("#ns-cwd").value) $("#ns-cwd").value = store.get("console.newCwd") || "";
       renderDirs();
     } catch (e) { $("#ns-err").textContent = t("dirsError", { error: e.message }); }
   });
+  const nsModeValue = () => (!$("#ns-mode").hidden && document.querySelector('input[name="ns-mode"]:checked')?.value) || "background";
+  function nsNote() { $("#ns-note").textContent = t(nsModeValue() === "window" ? "newWindowNote" : "newSessionNote"); }
+  $("#ns-mode").addEventListener("change", nsNote);
   $("#ns-cwd").addEventListener("input", renderDirs);
   $("#ns-dirs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-d]");
@@ -1146,8 +1178,9 @@
     go.disabled = true; go.textContent = t("starting");
     $("#ns-err").textContent = "";
     try {
-      const d = await req("spawn", { account, cwd, text });
-      store.set("console.newAccount", account); store.set("console.newCwd", cwd);
+      const mode = nsModeValue();
+      const d = await req("spawn", { account, cwd, text, mode });
+      store.set("console.newAccount", account); store.set("console.newCwd", cwd); store.set("console.newMode", mode);
       $("#ns-text").value = "";
       dlg.close();
       select(d.key);
@@ -1196,6 +1229,58 @@
     }
   });
 
+  // ---------- Sub-agent panel ----------
+  // One line by default ("3 sub-agents running"); expanded it lists the running ones with their
+  // latest activity and how long they have run, and the finished ones collapsed below.
+  // Times come from the computer's clock; `skew` maps them onto this device's clock.
+  S.agents = []; S.agentsOpen = false; S.agentsFinishedOpen = false; S.agentSkew = 0;
+  function setAgents(list, now) {
+    S.agents = Array.isArray(list) ? list : [];
+    if (typeof now === "number") S.agentSkew = Date.now() - now;
+    renderAgents();
+  }
+  function dur(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  }
+  function agentRow(a) {
+    const end = a.running ? Date.now() - S.agentSkew : a.lastAt;
+    const took = a.startedAt ? dur(end - a.startedAt) : "";
+    const title = a.description || a.name || a.id;
+    const type = a.type && a.type !== a.name ? a.type : "";
+    return `<div class="agent${a.running ? " running" : ""}"><div class="agent-top"><span class="dot ${a.running ? "busy" : "done"}"></span>`
+      + `<span class="agent-name">${esc(title)}</span>${type ? `<span class="badge">${esc(type)}</span>` : ""}`
+      + `<span class="agent-time" data-start="${a.running && a.startedAt ? a.startedAt : ""}">${took ? esc(a.running ? t("agentFor", { d: took }) : t("agentRan", { d: took })) : ""}</span></div>`
+      + (a.activity ? `<div class="agent-act">${esc(a.activity)}</div>` : "") + `</div>`;
+  }
+  function renderAgents() {
+    const box = $("#agents"), list = S.agents || [];
+    box.hidden = !S.cur || !list.length;
+    if (box.hidden) return;
+    const run = list.filter((a) => a.running), done = list.filter((a) => !a.running);
+    const head = run.length === 1 ? t("agentsRunningOne") : run.length ? t("agentsRunning", { n: run.length }) : t("agentsNone");
+    const sum = $("#agents-sum");
+    sum.textContent = `${S.agentsOpen ? "▾" : "▸"} ${head}${done.length ? " · " + t("agentsFinished", { n: done.length }) : ""}`;
+    sum.setAttribute("aria-expanded", String(S.agentsOpen));
+    box.classList.toggle("active", run.length > 0);
+    const body = $("#agents-list");
+    body.hidden = !S.agentsOpen;
+    if (!S.agentsOpen) return;
+    body.innerHTML = run.map(agentRow).join("")
+      + (done.length ? `<details class="agents-done"${S.agentsFinishedOpen ? " open" : ""}><summary>${esc(t("agentsFinishedList", { n: done.length }))}</summary>${done.map(agentRow).join("")}</details>` : "");
+  }
+  $("#agents-sum").addEventListener("click", () => { S.agentsOpen = !S.agentsOpen; renderAgents(); });
+  $("#agents-list").addEventListener("toggle", (e) => { if (e.target.classList.contains("agents-done")) S.agentsFinishedOpen = e.target.open; }, true);
+  setInterval(() => {
+    for (const el of document.querySelectorAll("#agents-list [data-start]")) {
+      const st = Number(el.dataset.start);
+      if (st) el.textContent = t("agentFor", { d: dur(Date.now() - S.agentSkew - st) });
+    }
+  }, 1000);
+
   // ---------- Authentication ----------
   async function checkAuth() {
     let j = { authed: false };
@@ -1214,6 +1299,9 @@
       const j = await r.json().catch(() => ({}));
       if (!j.ok) { $("#login-err").textContent = j.error || t("loginFailed"); return; }
       $("#pw").value = "";
+      // Opened a display page before logging in: go back to it.
+      const next = new URLSearchParams(location.search).get("next");
+      if (next && next.startsWith(`${BASE}pages/`) && !next.includes("..")) { location.href = next; return; }
       checkAuth();
     } catch (err) { $("#login-err").textContent = err.message || t("loginFailed"); }
   });

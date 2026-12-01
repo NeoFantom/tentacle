@@ -6,9 +6,11 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -26,6 +28,12 @@ from tentacle.console import auth, procs
 
 PASSWORD = "test-console-password"
 TOKEN = "test-agent-token-0123456789"
+PASSWORD_HASH = auth.hash_password(PASSWORD)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 class StubTmux:
@@ -38,6 +46,12 @@ class StubTmux:
 
     def send(self, pid, text):
         self.sent.append((pid, text))
+
+    def capture(self, server, target):
+        return ""
+
+    def answer_prompts(self, *args, **kwargs):
+        return False
 
 
 def _http(url: str, headers: dict | None = None):
@@ -82,9 +96,13 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         (claude / "sessions" / f"{self.child.pid}.json").write_text(json.dumps({
             "pid": self.child.pid, "sessionId": self.sid, "cwd": self.cwd, "procStart": start,
             "status": "idle", "statusUpdatedAt": 1, "kind": "interactive", "entrypoint": "cli"}))
+        pages = self.root / "pages" / "report"
+        pages.mkdir(parents=True)
+        (pages / "index.html").write_text("<img src=pic.png>")
+        (pages / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         self.relay_cfg = config.ConsoleRelayConfig(
-            listen="127.0.0.1:0", base_path="/console/", password_hash=auth.hash_password(PASSWORD),
-            agent_token_sha256=auth.sha256_hex(TOKEN))
+            listen="127.0.0.1:0", base_path="/console/", password_hash=PASSWORD_HASH,
+            agent_token_sha256=auth.sha256_hex(TOKEN), pages_dir=str(self.root / "pages"))
         self.relay = Relay(self.relay_cfg, self.root / "state")
         await self.relay.start("127.0.0.1", 0)
         self.addAsyncCleanup(self.relay.close)
@@ -93,7 +111,9 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         agent_cfg = config.ConsoleAgentConfig(relay_url=self.base, claude_dirs=[str(self.root / "claude-*")],
                                               hold_s=0.3)
         self.tmux = StubTmux()
-        self.agent = Agent(agent_cfg, TOKEN, str(self.root / "uploads"), tmux=self.tmux)
+        self.claude_dir = claude
+        self.agent = Agent(agent_cfg, TOKEN, str(self.root / "uploads"), tmux=self.tmux,
+                           runtime_dir=str(self.root / "runtime"))
         self.agent_task = asyncio.ensure_future(self.agent.main(f"ws://127.0.0.1:{self.port}/console/agent"))
 
         async def stop_agent():
@@ -162,6 +182,64 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         status, _, body = await asyncio.to_thread(_http, self.base + "api/me", {"Cookie": cookie})
         self.assertEqual(json.loads(body), {"authed": False})
 
+    async def test_display_pages(self):
+        noredirect = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+
+        def get(url, headers=None):
+            try:
+                with noredirect.open(urllib.request.Request(url, headers=headers or {}), timeout=5) as r:
+                    return r.status, dict(r.headers), r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, dict(e.headers), e.read()
+        status, headers, _ = await asyncio.to_thread(get, self.base + "pages/report/")
+        self.assertEqual((status, headers["Location"]), (302, "/console/?next=/console/pages/report/"))
+        cookie = await self.login()
+        status, headers, _ = await asyncio.to_thread(get, self.base + "pages/report/", {"Cookie": cookie})
+        self.assertEqual(status, 302)
+        loc = headers["Location"]
+        self.assertRegex(loc, r"^/console/pages/~[0-9a-z]+\.[A-Za-z0-9_-]{22}/report/$")
+        origin = f"http://127.0.0.1:{self.port}"
+        status, headers, body = await asyncio.to_thread(get, origin + loc)       # no cookie needed now
+        self.assertEqual((status, body), (200, b"<img src=pic.png>"))
+        self.assertTrue(headers["Content-Security-Policy"].startswith("sandbox"))
+        status, headers, _ = await asyncio.to_thread(get, origin + loc + "pic.png")
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/png"))
+        tok = loc.split("/")[3]
+        status, _, _ = await asyncio.to_thread(get, f"{origin}/console/pages/{tok}/other/")
+        self.assertEqual(status, 302)                     # token is bound to one page name
+        status, _, _ = await asyncio.to_thread(get, f"{origin}/console/pages/{tok}/report/../../x")
+        self.assertIn(status, (302, 404))
+
+    async def test_window_session_registers_by_marker(self):
+        # The "terminal window" is a detached bash running the script; the launch command is a fake
+        # Claude Code that registers itself in the test config dir and waits.
+        fake = self.root / "fake_claude.py"
+        fake.write_text(textwrap.dedent(f"""\
+            import json, os, sys, time
+            d = {str(self.claude_dir / "sessions")!r}
+            stat = open(f"/proc/{{os.getpid()}}/stat").read()
+            start = stat[stat.rindex(")") + 2:].split()[19]
+            json.dump({{"pid": os.getpid(), "sessionId": "99999999-0000-0000-0000-000000000000", "cwd": os.getcwd(),
+                       "procStart": start, "status": "idle", "kind": "interactive", "entrypoint": "cli"}},
+                      open(os.path.join(d, f"{{os.getpid()}}.json"), "w"))
+            time.sleep(30)
+        """))
+        self.agent.cfg.window_command = ["bash", "-c", "setsid bash $0 </dev/null >/dev/null 2>&1 &", "{script}"]
+        self.agent.cfg.launch = [config.ConsoleLaunch("fake", f"exec {sys.executable} {fake}")]
+        ws = await self.browser(await self.login())
+        await ws.send(json.dumps({"t": "req", "op": "dirs", "rid": 1}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 1)
+        self.assertTrue(r["data"]["window"])
+        await ws.send(json.dumps({"t": "req", "op": "spawn", "rid": 2, "account": "fake", "cwd": self.cwd,
+                                  "text": "", "mode": "window"}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 2, timeout=20)
+        self.assertTrue(r["ok"], r)
+        key = r["data"]["key"]
+        meta = self.agent.sessions[key]
+        self.assertEqual(meta["cwd"], os.path.realpath(self.cwd))
+        os.kill(meta["pid"], 9)
+        self.assertEqual(os.listdir(self.root / "runtime"), [])
+
     async def test_websocket_auth(self):
         with self.assertRaises(websockets.InvalidStatus):
             await connect(f"ws://127.0.0.1:{self.port}/console/ws",
@@ -188,6 +266,17 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["data"]["events"][0]["text"], "hello from the terminal")
         self.assertEqual(r["data"]["pending"], [])
+        self.assertEqual(r["data"]["agents"], [])
+        # A sub-agent starts: pushed to the page that views the session.
+        sub = self.transcript.parent / self.sid / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-x1.meta.json").write_text(json.dumps({"description": "Check docs", "agentType": "Explore"}))
+        (sub / "agent-x1.jsonl").write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z",
+            "message": {"content": [{"type": "tool_use", "id": "t9", "name": "Read", "input": {"file_path": "/a"}}]}}) + "\n")
+        m = await self.next_msg(ws, lambda m: m.get("t") == "agents" and m["agents"], timeout=8)
+        self.assertEqual((m["agents"][0]["description"], m["agents"][0]["activity"], m["agents"][0]["running"]),
+                         ("Check docs", "Read: /a", True))
+        self.assertIsInstance(m["now"], int)
 
         png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 8).decode()
         await ws.send(json.dumps({"t": "req", "op": "send", "rid": 2, "key": key, "cid": "c-1",

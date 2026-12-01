@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from tentacle import config
-from tentacle.console import auth, outbox, procs, tmux, transcript, uploads
+from tentacle.console import auth, hook, outbox, procs, subagents, tmux, transcript, uploads, windows
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
@@ -320,6 +320,158 @@ class TmuxTests(unittest.TestCase):
         for bad in ("", "relative/path", str(self.dir / "missing"), "a\0b"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 tmux.check_dir(bad)
+
+
+def _agent_file(d: Path, agent_id: str, records: list, meta: dict | None = None, mtime: float | None = None) -> Path:
+    sub = d / "subagents"
+    sub.mkdir(parents=True, exist_ok=True)
+    p = sub / f"agent-{agent_id}.jsonl"
+    p.write_text("".join(json.dumps(r) + "\n" for r in records))
+    if meta is not None:
+        (sub / f"agent-{agent_id}.meta.json").write_text(json.dumps(meta))
+    if mtime is not None:
+        os.utime(p, (mtime, mtime))
+    return p
+
+
+def _use(ts, tid, name, inp):
+    return {"type": "assistant", "timestamp": ts, "message": {"content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]}}
+
+
+def _res(ts, tid):
+    return {"type": "user", "timestamp": ts, "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}
+
+
+class SubagentTests(unittest.TestCase):
+    def test_running_finished_and_activity(self):
+        now = 1_800_000_000.0
+        start = "2027-01-15T07:00:00Z"            # now - 3600 s
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            first = {"type": "user", "timestamp": start, "isSidechain": True, "message": {"content": "do it"}}
+            # Writing right now: running, latest tool call is the activity.
+            _agent_file(d, "a1", [first, _use("2027-01-15T07:59:00Z", "t1", "Bash", {"command": "pytest -q\nmore"}),
+                                  {"type": "api-request", "timestamp": "2027-01-15T07:59:01Z"}],
+                        {"description": "Run the tests", "name": "tester", "agentType": "general-purpose"}, mtime=now - 5)
+            # Quiet for 10 minutes but a tool call has no result yet: still running.
+            _agent_file(d, "a2", [first, _use("2027-01-15T07:50:00Z", "t2", "Agent", {"description": "nested"})],
+                        {"description": "Long one", "agentType": "Explore"}, mtime=now - 600)
+            # Ended with a text reply long ago: finished.
+            _agent_file(d, "a3", [first, _use("2027-01-15T07:10:00Z", "t3", "Read", {"file_path": "/x"}),
+                                  _res("2027-01-15T07:10:01Z", "t3"),
+                                  {"type": "assistant", "timestamp": "2027-01-15T07:11:00Z", "message": {"content": [{"type": "text", "text": "All done.\nDetails"}]}}],
+                        None, mtime=now - 3000)
+            # Just replied and ended its turn: finished even though the file is fresh.
+            _agent_file(d, "a5", [first, {"type": "assistant", "timestamp": "2027-01-15T07:59:50Z",
+                                          "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "DONE"}]}}],
+                        {}, mtime=now - 2)
+            # Pending tool call, but older than the limit: finished (stopped).
+            _agent_file(d, "a4", [first, _use("2027-01-15T06:00:00Z", "t4", "Bash", {"command": "sleep"})], {}, mtime=now - 3500)
+            # Written before the session started: ignored.
+            _agent_file(d, "old", [first], {}, mtime=now - 90000)
+            sc = subagents.SubagentScanner(clock=lambda: now)
+            got = {a["id"]: a for a in sc.scan(str(d), since_ms=int((now - 86400) * 1000))}
+            self.assertEqual(set(got), {"a1", "a2", "a3", "a4", "a5"})
+            self.assertFalse(got["a5"]["running"])
+            self.assertTrue(got["a1"]["running"])
+            self.assertEqual(got["a1"]["activity"], "Bash: pytest -q")
+            self.assertEqual((got["a1"]["description"], got["a1"]["type"], got["a1"]["name"]),
+                             ("Run the tests", "general-purpose", "tester"))
+            self.assertEqual(got["a1"]["startedAt"], int((now - 3600) * 1000))
+            self.assertTrue(got["a2"]["running"])
+            self.assertFalse(got["a3"]["running"])
+            self.assertEqual(got["a3"]["activity"], "All done.")
+            self.assertFalse(got["a4"]["running"])
+            ordered = [a["id"] for a in sc.scan(str(d), since_ms=int((now - 86400) * 1000))]
+            self.assertEqual(ordered[:2], ["a1", "a2"])
+            self.assertEqual(subagents.summary_line(list(got.values())), (2, 3))
+            self.assertEqual(sc.scan(str(d / "missing")), [])
+
+    def test_large_file_reads_only_the_tail(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            big = {"type": "user", "timestamp": "2027-01-15T08:00:00Z", "message": {"content": "x" * 300_000}}
+            p = _agent_file(d, "big", [big, big, _use("2027-01-15T08:00:05Z", "t", "Grep", {"pattern": "needle"})], {})
+            sc = subagents.SubagentScanner()
+            a = sc.scan(str(d))[0]
+            self.assertEqual(a["activity"], "Grep: needle")
+            self.assertTrue(a["running"])
+            with p.open("a") as f:
+                f.write(json.dumps(_res("2027-01-15T08:00:06Z", "t")) + "\n")
+            self.assertEqual(sc.scan(str(d))[0]["activity"], "Grep: needle")
+
+
+class WindowTests(unittest.TestCase):
+    def test_script_argv_and_marker(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            cwd = d / "my dir"
+            cwd.mkdir()
+            script = windows.write_script(str(d / "rt"), "claude --model haiku", str(cwd), "hi 'there'", "abc123")
+            body = Path(script).read_text()
+            self.assertIn(f"cd -- '{cwd}'", body)
+            self.assertIn("export TENTACLE_CONSOLE_LAUNCH=abc123", body)
+            self.assertTrue(body.rstrip().endswith("""claude --model haiku -- 'hi '"'"'there'"'"''"""))
+            self.assertEqual(stat.S_IMODE(os.stat(script).st_mode), 0o600)
+            argv = windows.window_argv(["wt.exe", "--cd", "{cwd}", "--", "bash", "-i", "{script}"],
+                                       cwd=str(cwd), script=script, command="x")
+            self.assertEqual(argv[2], str(cwd))
+            self.assertEqual(argv[-1], script)
+            cmd = windows.shell_command("cl", str(cwd), "", "abc123")
+            self.assertEqual(cmd, f"cd -- '{cwd}' && export TENTACLE_CONSOLE_LAUNCH=abc123 && cl")
+            # A fake proc tree: only the marked process matches.
+            proc = d / "proc"
+            for pid, env in ((11, b"A=1\0TENTACLE_CONSOLE_LAUNCH=abc123\0"), (12, b"TENTACLE_CONSOLE_LAUNCH=abc1234\0")):
+                (proc / str(pid)).mkdir(parents=True)
+                (proc / str(pid) / "environ").write_bytes(env)
+            (proc / "self").mkdir()
+            self.assertEqual(windows.marked_pids("abc123", str(proc)), [11])
+
+    def test_open_window_runs_the_template(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            out = d / "ran"
+            template = [sys.executable, "-c", "import sys,shutil; shutil.copy(sys.argv[1], sys.argv[2])", "{script}", str(out)]
+            launch_id, script = windows.open_window(template, runtime_dir=str(d / "rt"), command="claude",
+                                                    cwd=str(d), first=None)
+            self.assertIn(f"TENTACLE_CONSOLE_LAUNCH={launch_id}", out.read_text())
+            with self.assertRaisesRegex(RuntimeError, "Could not open a window"):
+                windows.open_window([sys.executable, "-c", "import sys; sys.exit(3)", "{script}"],
+                                    runtime_dir=str(d / "rt"), command="claude", cwd=str(d), first=None)
+            self.assertEqual(sorted(os.listdir(d / "rt")), [Path(script).name])   # failed launch cleaned up
+
+    def test_config_requires_a_placeholder(self):
+        with self.assertRaises(config.ConfigError):
+            config.from_dict({"console": {"agent": {"window_command": ["gnome-terminal"]}}})
+        cfg = config.from_dict({"console": {"agent": {"window_command": ["xterm", "-e", "bash", "-i", "{script}"]}}})
+        self.assertEqual(cfg.console.agent.window_command[-1], "{script}")
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux /proc")
+class HookTests(unittest.TestCase):
+    def test_lists_live_background_sessions_only(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            sessions = d / ".claude-work" / "sessions"
+            sessions.mkdir(parents=True)
+            env = dict(os.environ, TENTACLE_CONSOLE_BG="1")
+            bg = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env=env)
+            fg = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            self.addCleanup(lambda: [p.kill() or p.wait() for p in (bg, fg)])
+            for _ in range(100):
+                if procs.proc_start(bg.pid) and procs.proc_start(fg.pid):
+                    break
+            for p in (bg, fg):
+                (sessions / f"{p.pid}.json").write_text(json.dumps({"procStart": procs.proc_start(p.pid),
+                                                                     "cwd": "/srv/x", "status": "idle"}))
+            (sessions / "123456789.json").write_text(json.dumps({"procStart": "1", "cwd": "/gone"}))
+            cfg = config.ConsoleAgentConfig(claude_dirs=[str(d / ".claude*")],
+                                            claude_dir_labels={str(d / ".claude-work"): "work"})
+            rows = hook.background_sessions(cfg)
+            self.assertEqual([(r["label"], r["cwd"]) for r in rows], [("work", "/srv/x")])
+            self.assertIn("1 background Claude Code session", hook.message(cfg))
+            self.assertEqual(cfg.label_for(str(d / ".claude-other")), "claude-other")
 
 
 class ProcsTests(unittest.TestCase):

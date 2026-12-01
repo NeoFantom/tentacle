@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "In the Console, see which sub-agents a session is running and what each is doing, and start a new session in a terminal window on your computer."
+      ],
+      "zh": [
+        "控制台里可以看到会话正在跑哪些子代理、各自在做什么，还能在电脑上新开一个终端窗口启动会话。"
+      ]
+    },
+    {
       "version": "0.9.0",
       "en": [
         "New Console screen: follow your Claude Code sessions and message them from the phone through your own console server; set its address in Settings."

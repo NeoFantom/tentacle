@@ -282,3 +282,19 @@ html, body { overflow-x: hidden; }
   .new-sess { font-size: 14px; min-height: 36px; }
   .new-pill { bottom: 96px; }
 }
+
+/* Sub-agent panel */
+.agents { border-bottom: 1px solid var(--line); background: var(--panel); padding: 0 16px; }
+.agents-sum { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; padding: 7px 0; cursor: pointer; }
+.agents.active .agents-sum { color: var(--ink); }
+.agents-list { max-height: 40vh; overflow-y: auto; padding-bottom: 8px; }
+.agent { padding: 6px 0; border-top: 1px dashed var(--line); }
+.agent-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+.agent-time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agent-act { color: var(--muted); font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 0 16px; }
+.agents-done > summary { color: var(--muted); font-size: 13px; padding: 6px 0; cursor: pointer; }
+.agents-done .agent-name { font-weight: 500; }
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) { .agents { padding: 0 12px; } }
+.ns-mode { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 6px; }
+.ns-mode label { display: flex; align-items: center; gap: 6px; font-size: 14px; }

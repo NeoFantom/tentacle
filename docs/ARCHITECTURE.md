@@ -42,7 +42,7 @@ Tailscale node, are documented in [CONNECT.md](CONNECT.md).
 | `calls.py` | Recording metadata, manual listing/pulling and content-addressed transcription cache. |
 | `asr/` | Local ASR backends, transcript validation and rendering. |
 | `timeutil.py` | Shared time parsing and conversion. |
-| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `outbox`, `tmux`, `uploads`, `procs`, `inotify`). Linux-only agent. |
+| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `subagents`, `outbox`, `tmux`, `windows`, `uploads`, `hook`, `procs`, `inotify`). Linux-only agent. |
 | `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes, phone notifications, SMS and notifying the phone owner. |
 
 The PC core uses Python ≥ 3.11 standard library only. Optional ASR libraries are
@@ -346,8 +346,8 @@ Lookup: `--config PATH` > `$TENTACLE_CONFIG` >
 | `[calls]` | `timezone`, an optional IANA zone override for recording filenames. |
 | `[asr]` | Backend, language, model, diarisation, device, compute type, initial prompt, hotwords and command template. |
 | `[requests]` | Implementer command, repository, base and push/PR routing; optional personal fork/release and maintainer review command; tests, release, timeout and protected paths. |
-| `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `login_days`, `max_upload_mb`. See [CONSOLE.md](CONSOLE.md). |
-| `[console.agent]` | `relay_url`, token settings, `use_system_proxy`, `claude_dirs`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `upload_dir`, `hold_s`. |
+| `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `pages_dir`, `login_days`, `max_upload_mb`. See [CONSOLE.md](CONSOLE.md). |
+| `[console.agent]` | `relay_url`, token settings, `use_system_proxy`, `claude_dirs`, `claude_dir_labels`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `window_command` (template with `{cwd}`/`{script}`/`{command}`), `upload_dir`, `hold_s`. |
 | `[notify]` | `question_command` (command string, shell-style split into argv without a shell; no default), `question_timeout_s = 300` (positive seconds). Used only for requested question generation. |
 
 Modules receive `Config`; credentials and machine-specific settings stay out of

@@ -152,13 +152,21 @@ class Tmux:
         s = self._run(self.cmd(self.bg_server, "capture-pane", "-p", "-t", f"={session}:"))
         return r.stdout.strip(), s.stdout
 
-    def answer_prompts(self, session: str, screen: str) -> bool:
+    def answer_prompts(self, session: str, screen: str, *, server=None, target: str | None = None) -> bool:
+        """Answer a known first-run prompt on `screen`; the pane is a background session
+        or, with `server`/`target`, any tmux pane."""
         for yes in PROMPTS:
             if yes in screen:
                 key = "Enter" if f"❯ {yes}" in screen else "Down"
-                self._run(self.cmd(self.bg_server, "send-keys", "-t", f"={session}:", key))
+                self._run(self.cmd(server or self.bg_server, "send-keys", "-t", target or f"={session}:", key))
                 return True
         return False
+
+    def capture(self, server, target: str) -> str:
+        try:
+            return self._run(self.cmd(server, "capture-pane", "-p", "-t", target)).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
 
     def kill(self, session: str) -> None:
         if not session.startswith("tc-"):

@@ -4,6 +4,7 @@ relay     serve the web console and forward between browsers and the agent
 agent     connect this computer's Claude Code sessions to the relay
 password  print a password hash for [console.relay] password_hash
 token     print a new agent token and its sha256 for the two config sections
+bg-hook   SessionStart hook that lists background sessions still running
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ def add_commands(sub) -> None:
     pw.set_defaults(func=_password, needs_config=False)
     t = s.add_parser("token", help="print a new agent token and its sha256")
     t.set_defaults(func=_token, needs_config=False)
+    h = s.add_parser("bg-hook", help="Claude Code SessionStart hook: list running background sessions")
+    h.set_defaults(func=_bg_hook)
 
 
 def _logging() -> None:
@@ -85,10 +88,16 @@ def _agent(args, cfg) -> int:
     upload_dir = _expand(ac.upload_dir) if ac.upload_dir else str(cfg.data_dir / "console-uploads")
     _logging()
     try:
-        asyncio.run(agent.Agent(ac, token, upload_dir).main(url))
+        asyncio.run(agent.Agent(ac, token, upload_dir,
+                                runtime_dir=str(cfg.data_dir / "console-runtime")).main(url))
     except KeyboardInterrupt:
         return 130
     return 0
+
+
+def _bg_hook(args, cfg) -> int:
+    from .console import hook
+    return hook.run(cfg.console.agent)
 
 
 def _password(args, _cfg) -> int:

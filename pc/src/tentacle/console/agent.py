@@ -25,10 +25,12 @@ import websockets
 from websockets.asyncio.client import connect
 
 from .. import __version__
-from . import procs, uploads
+from . import procs, uploads, windows
 from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, Inotify
 from .outbox import Outbox, norm
+from .subagents import SubagentScanner
 from .tmux import Tmux, TmuxError, check_dir, is_bg_pid
+from .tmux import launch_env as tmux_launch_env
 from .transcript import Transcript, lite
 
 log = logging.getLogger("tentacle.console.agent")
@@ -36,6 +38,7 @@ log = logging.getLogger("tentacle.console.agent")
 EXIT_WAIT_SEC = 15
 SPAWN_WAIT_SEC = 45
 SWEEP_SEC = 5
+AGENTS_SEC = 2
 RESCAN_SEC = 30
 SESSION_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE
 TRANSCRIPT_MASK = IN_MODIFY | IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO
@@ -67,15 +70,14 @@ def exit_block(meta: dict) -> str | None:
     return None
 
 
-def account_label(cfg_dir: str) -> str:
-    return os.path.basename(cfg_dir.rstrip("/")).lstrip(".") or cfg_dir
-
-
 class Agent:
-    def __init__(self, cfg, token: str, upload_dir: str, *, tmux: Tmux | None = None):
+    def __init__(self, cfg, token: str, upload_dir: str, *, tmux: Tmux | None = None,
+                 runtime_dir: str | None = None):
         self.cfg = cfg
         self.token = token
         self.upload_dir = upload_dir
+        self.runtime_dir = runtime_dir or os.path.join(os.path.dirname(upload_dir.rstrip("/")) or ".",
+                                                       "console-runtime")
         self.tmux = tmux or Tmux(cfg.background_tmux_socket)
         self.ino = Inotify()
         self.sessions: dict[str, dict] = {}     # key (pid as string) → meta
@@ -90,6 +92,8 @@ class Agent:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.outbox = Outbox(cfg.hold_s)
         self.via_cache: dict[tuple[int, str], str | None] = {}
+        self.subagents = SubagentScanner()
+        self.agents_sent: dict[str, str] = {}   # key → last sub-agent list pushed
 
     # ---------- discovery ----------
     def claude_dirs(self) -> list[str]:
@@ -138,7 +142,7 @@ class Agent:
             "key": key, "pid": pid, "sid": info.get("sessionId"), "cwd": info.get("cwd"),
             "name": info.get("name"), "status": info.get("status"),
             "statusAt": info.get("statusUpdatedAt"), "startedAt": info.get("startedAt"),
-            "account": account_label(cfg_dir), "cfgDir": cfg_dir,
+            "account": self.cfg.label_for(cfg_dir), "cfgDir": cfg_dir,
             "kind": info.get("kind"), "version": info.get("version"),
             "procStart": start, "entrypoint": info.get("entrypoint"),
             "via": self.via_cache[cache_key], "bg": is_bg_pid(pid),
@@ -265,6 +269,37 @@ class Agent:
             elif name.endswith(".jsonl"):
                 self.on_transcript_change(os.path.join(path, name))
 
+    # ---------- sub-agents ----------
+    def subagent_list(self, meta: dict) -> list[dict]:
+        p = meta.get("path")
+        if not p or not meta.get("sid"):
+            return []
+        started = meta.get("startedAt") if isinstance(meta.get("startedAt"), int) else None
+        return self.subagents.scan(os.path.join(os.path.dirname(p), meta["sid"]), started)
+
+    def push_subagents(self, lists: dict[str, list[dict]]) -> None:
+        """Push each viewed session's sub-agent list when it changed (runs on the event loop)."""
+        for key, agents in lists.items():
+            if key not in self.subs:
+                continue
+            sig = json.dumps(agents, sort_keys=True, ensure_ascii=False)
+            if self.agents_sent.get(key) != sig:
+                self.agents_sent[key] = sig
+                self.post({"t": "agents", "key": key, "agents": agents, "now": int(time.time() * 1000)})
+
+    async def agents_loop(self) -> None:
+        while True:
+            await asyncio.sleep(AGENTS_SEC)
+            if self.out is None or not self.subs:
+                continue
+            metas = {k: dict(self.sessions[k]) for k in self.subs if k in self.sessions}
+            try:
+                lists = await asyncio.to_thread(lambda: {k: self.subagent_list(m) for k, m in metas.items()})
+            except Exception as e:  # noqa: BLE001 — never stop the loop over one bad file
+                log.warning("sub-agent scan failed: %s", e)
+                continue
+            self.push_subagents(lists)
+
     # ---------- relay ----------
     def public_list(self) -> list[dict]:
         return [{k: m.get(k) for k in PUBLIC_KEYS} for m in self.sessions.values()]
@@ -291,6 +326,7 @@ class Agent:
         if t == "subs":
             keys = msg.get("keys")
             self.subs = {str(k) for k in keys} if isinstance(keys, list) else set()
+            self.agents_sent = {k: v for k, v in self.agents_sent.items() if k in self.subs}
             return
         if t != "req":
             return
@@ -299,7 +335,8 @@ class Agent:
         try:
             if op == "dirs":
                 data = {"dirs": await asyncio.to_thread(self.recent_dirs),
-                        "accounts": [x.name for x in self.cfg.launch], "home": os.path.expanduser("~")}
+                        "accounts": [x.name for x in self.cfg.launch], "home": os.path.expanduser("~"),
+                        "window": bool(self.cfg.window_command)}
             elif op == "spawn":
                 data = await self.spawn(msg)
             elif meta is None:
@@ -313,6 +350,8 @@ class Agent:
                 data = {"events": events, "more": more}
                 if msg.get("before") is None:
                     data["pending"] = self.outbox.public(meta["key"])
+                    data["agents"] = self.subagent_list(meta)
+                    data["now"] = int(time.time() * 1000)
             elif op == "detail":
                 tr = self.transcripts.get(meta.get("path"))
                 seqs = msg.get("seqs") if isinstance(msg.get("seqs"), list) else []
@@ -447,6 +486,8 @@ class Agent:
         if launch is None:
             raise ValueError("Unknown launch command.")
         cwd = await asyncio.to_thread(check_dir, msg.get("cwd"))
+        if msg.get("mode") == "window":
+            return await self.spawn_window(launch, cwd, msg.get("text"))
         session = await asyncio.to_thread(
             self.tmux.launch, name=launch.name, command=launch.command, shell=self.cfg.launch_shell,
             cwd=cwd, first=msg.get("text"), max_bg=self.cfg.max_background)
@@ -470,6 +511,43 @@ class Agent:
                                    f"Last screen:\n{screen.strip()[-600:]}")
             await asyncio.to_thread(self.tmux.answer_prompts, session, screen)
             await asyncio.sleep(0.7)
+
+    async def spawn_window(self, launch, cwd: str, first) -> dict:
+        """Open a terminal window on the computer running the launch command, then wait until
+        the new session registers. If it runs inside tmux, answer its first-run prompts too."""
+        if not self.cfg.window_command:
+            raise ValueError("Opening a window is not configured on the computer (console.agent.window_command).")
+        launch_id, script = await asyncio.to_thread(
+            windows.open_window, self.cfg.window_command, runtime_dir=self.runtime_dir,
+            command=launch.command, cwd=cwd, first=first, env=tmux_launch_env(os.environ))
+        log.info("opened a window for %s in %s (launch %s)", launch.name, cwd, launch_id)
+        deadline = self.loop.time() + SPAWN_WAIT_SEC
+        screen = ""
+        try:
+            while True:
+                pids = set(await asyncio.to_thread(windows.marked_pids, launch_id))
+                self.scan_all()
+                for m in list(self.sessions.values()):
+                    if m["pid"] in pids:
+                        self.flush_list()
+                        return {"key": m["key"], "name": launch.name}
+                for pid in pids:
+                    target = windows.tmux_target(pid)
+                    if target:
+                        screen = await asyncio.to_thread(self.tmux.capture, *target) or screen
+                        await asyncio.to_thread(self.tmux.answer_prompts, "", screen,
+                                                server=target[0], target=target[1])
+                        break
+                if self.loop.time() > deadline:
+                    tail = screen.strip()[-600:]
+                    raise RuntimeError(f"No session registered within {SPAWN_WAIT_SEC} s; look at the new window"
+                                       " on the computer." + (f" Last screen:\n{tail}" if tail else ""))
+                await asyncio.sleep(0.7)
+        finally:
+            try:
+                os.unlink(script)
+            except OSError:
+                pass
 
     def recent_dirs(self, limit: int = 40) -> list[str]:
         """Directory suggestions: live sessions, recent Claude Code history, subdirectories of dir_roots."""
@@ -571,4 +649,4 @@ class Agent:
 
     async def main(self, url: str) -> None:
         self.start()
-        await asyncio.gather(self.run_ws(url), self.periodic())
+        await asyncio.gather(self.run_ws(url), self.periodic(), self.agents_loop())

@@ -2,9 +2,10 @@
 
 The console lets you follow and steer the Claude Code sessions running on your
 computer from the phone: list the live sessions, read each session's full
-history (Markdown and math rendered), type messages and attachments into a
-session as if you were at its terminal, recall a message within five seconds,
-start a background session and end a session. The phone app shows it on its
+history (Markdown and math rendered), see the sub-agents a session is running,
+type messages and attachments into a session as if you were at its terminal,
+recall a message within five seconds, start a new session (in the background or
+in a terminal window on the computer) and end a session. The phone app shows it on its
 **Console** screen; it is an ordinary web page, so a desktop browser works too.
 
 It is opt-in and separate from the phone file server: nothing here changes the
@@ -88,6 +89,7 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    relay_url = "https://example.com/console/"   # the same address the phone opens
    token = "…"                                  # or token_file / token_env
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
+   claude_dir_labels = { "~/.claude" = "main" } # optional names in the session list
    launch_shell = ["bash", "-ic"]
    dir_roots = ["~/projects"]
 
@@ -161,11 +163,80 @@ background sessions run at once. Attach to one in a terminal with
 When the agent runs as a systemd service, the background tmux server is started
 in its own scope, so restarting the agent does not end background sessions.
 
+**Open a window on the computer** (shown when `window_command` is set) starts
+the launch command in a new terminal window on the computer instead, so you can
+continue at the keyboard later. `window_command` is a list of arguments with
+placeholders: `{cwd}`, `{script}` (a small shell script the agent writes that
+changes into the directory, exports a one-time marker and runs the launch
+command with the optional first message; it deletes itself) and `{command}`
+(the same as one shell command line). Examples:
+
+```toml
+window_command = ["gnome-terminal", "--working-directory={cwd}", "--", "bash", "-i", "{script}"]
+# Windows Terminal from WSL (profile and distribution names as shown in Windows Terminal / `wsl -l`):
+window_command = ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
+```
+
+`bash -i <script>` reads `~/.bashrc` first, so shell functions work as launch
+commands. The agent finds the new Claude Code process by the marker in its
+environment and the page switches to it once it registers. If that process runs
+inside tmux (for example because the launch command starts Claude Code in
+tmux), the agent answers the same first-run prompts and you can send to it;
+otherwise it is view only.
+
 **Exit** ends a session the way quitting it in the terminal does: the agent
 sends SIGTERM to the Claude Code process (background sessions: closes their
 tmux session) and waits until the process is gone. Sessions started by a
 program through the Agent SDK and sessions without a terminal cannot be ended
 from the console.
+
+## Sub-agent panel
+
+Above the conversation a one-line panel shows how many sub-agents the session
+is running ("3 sub-agents running · 2 finished"); tap it for the list: each
+sub-agent's description, type, how long it has run and its latest activity (its
+current tool call, or the first line of its latest reply), with finished ones
+collapsed below. It updates every two seconds while you view the session.
+
+Claude Code writes sub-agent transcripts to
+`projects/<encoded cwd>/<sessionId>/subagents/agent-<id>.jsonl` with a
+`.meta.json` beside each (`description`, `name`, `agentType`). The agent reads
+the first line (start time) and only the end of each file (they can be very
+large). A sub-agent counts as finished once its last record is a reply that
+ended its turn; otherwise it counts as running while its transcript changed in
+the last 90 seconds, or while its latest tool call has no result yet and started less
+than 30 minutes ago (a long command writes nothing until it returns);
+otherwise it is listed as finished (done, stopped, or idle and waiting for
+messages). Only sub-agents active since the session process started are listed.
+
+## Display pages (optional)
+
+With `pages_dir` set, the relay serves `<pages_dir>/<name>/…` at
+`<base>pages/<name>/` to logged-in users, e.g. a report an agent produced.
+Copy a page there with any tool (`rsync report/ host:<pages_dir>/report/`).
+Pages run sandboxed (`Content-Security-Policy: sandbox …`): their scripts run in
+an opaque origin with no access to the console's cookie or API, and
+`localStorage` throws. Because a sandboxed page's own requests carry no cookie,
+a logged-in visit is redirected to `<base>pages/~<expiry>.<signature>/<name>/`;
+that token is valid for that page name only, for 7 days, and forwarding the link
+shares that page until then. Without a login, the page redirects to the login
+form and back.
+
+## Terminal reminder for background sessions
+
+`tentacle console bg-hook` is a Claude Code SessionStart hook: when you start or
+resume a session in a terminal, it lists background sessions started from the
+console that are still running (shown to you, not added to Claude's context).
+Add it to the `settings.json` of each Claude config dir:
+
+```json
+"hooks": {
+  "SessionStart": [
+    { "matcher": "startup|resume",
+      "hooks": [{ "type": "command", "command": "/path/to/venv/bin/tentacle console bg-hook", "timeout": 5 }] }
+  ]
+}
+```
 
 ## What the agent reads
 
@@ -184,11 +255,12 @@ the list until the agent is updated.
 
 JSON text frames over WebSocket. Page → relay: `sub` (keys of sessions being
 viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
-`flush`, `retry`, `dismiss`, `dirs`, `spawn`, `kill`. The relay assigns an id,
+`flush`, `retry`, `dismiss`, `dirs`, `spawn` (`mode` = `background` or
+`window`), `kill`. The relay assigns an id,
 forwards to the agent, and routes the agent's `reply` back (or a `transient`
 error when the agent is offline or does not answer). Agent → relay:
-`sessions` (the full list, broadcast), `events` and `pending` (only to pages
-viewing that session). HTTP: `GET <base>api/me`, `GET <base>api/login` with
+`sessions` (the full list, broadcast), `events`, `pending` and `agents`
+(sub-agent list with the computer's `now`; only to pages viewing that session). HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an
 `Origin` matching the host) and `<base>agent` (`Authorization: Bearer <token>`).

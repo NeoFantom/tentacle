@@ -18,16 +18,18 @@ import asyncio
 import base64
 import binascii
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
+import mimetypes
 import re
 import secrets
 import signal
 import time
 from http import HTTPStatus
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
@@ -59,6 +61,10 @@ CONTENT_TYPES = {
     ".woff": "font/woff", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png",
     ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
 }
+PAGE_CSP = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals "
+            "allow-downloads")
+PAGE_TTL_MS = 7 * 86400 * 1000
+PAGE_TOKEN_RE = re.compile(r"^~([0-9a-z]{1,12})\.([A-Za-z0-9_-]{22})$")
 OFFLINE = "The console agent on the computer is offline (computer off, asleep or disconnected)."
 
 
@@ -119,6 +125,8 @@ class Relay:
         self.pending: dict[str, tuple[Peer, object, asyncio.TimerHandle]] = {}
         self.static: dict[str, tuple[bytes, str, str]] = {}
         self.server = None
+        self.pages_dir = Path(cfg.pages_dir).expanduser().resolve() if cfg.pages_dir else None
+        self.page_key = hashlib.sha256(("tentacle-console-pages:" + cfg.password_hash).encode()).digest()
 
     # ---------- HTTP ----------
     @staticmethod
@@ -184,6 +192,8 @@ class Relay:
             return _json(200, {"ok": True}, {"Set-Cookie": self._cookie_header("", 0, headers)})
         if path == base + "api/me":
             return _json(200, {"authed": self._authed(headers)})
+        if self.pages_dir and path.startswith(base + "pages/"):
+            return self._page(path, request.path, headers)
         if base != "/" and path == base.rstrip("/"):
             return _response(301, b"", "text/plain", {"Location": base})
         if path.startswith(base):
@@ -212,6 +222,57 @@ class Relay:
         cookie = self.logins.create()
         log.info("login from %s", ip)
         return _json(200, {"ok": True}, {"Set-Cookie": self._cookie_header(cookie, self.cfg.login_days * 86400, headers)})
+
+    # ---------- display pages ----------
+    # Pages run sandboxed (an opaque origin): their sub-resource requests do not carry the login
+    # cookie. A logged-in visitor is therefore redirected to <base>pages/~<expiry>.<signature>/<name>/…,
+    # and relative sub-resources carry that token. It is valid for one page name for 7 days.
+    def _page_sig(self, name: str, exp: str) -> str:
+        mac = hmac.new(self.page_key, f"{exp}/{name}".encode(), hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(mac).decode()[:22]
+
+    def page_token(self, name: str, now_ms: int | None = None) -> str:
+        exp = _b36((now_ms or _now_ms()) + PAGE_TTL_MS)
+        return f"~{exp}.{self._page_sig(name, exp)}"
+
+    def page_token_ok(self, tok: str, name: str) -> bool:
+        m = PAGE_TOKEN_RE.match(tok)
+        if not m or int(m.group(1), 36) < _now_ms():
+            return False
+        return hmac.compare_digest(m.group(2), self._page_sig(name, m.group(1)))
+
+    def _page(self, path: str, raw_path: str, headers) -> Response:
+        base = self.base
+        rest = unquote(path[len(base + "pages/"):])
+        tok, rel = "", rest
+        if rest.startswith("~"):
+            tok, _, rel = rest.partition("/")
+        name = rel.split("/")[0]
+        if not name or name.startswith(".") or "\0" in rel or "\\" in rel:
+            return _text(404, "not found")
+        query = urlsplit(raw_path).query
+        if not tok or not self.page_token_ok(tok, name):
+            if not self._authed(headers):
+                nxt = quote(f"{base}pages/{rel}", safe="/")
+                return _response(302, b"", "text/plain", {"Location": f"{base}?next={nxt}"})
+            loc = f"{base}pages/{self.page_token(name)}/{quote(rel, safe='/')}" + (f"?{query}" if query else "")
+            return _response(302, b"", "text/plain", {"Location": loc})
+        if any(part in ("..", ".") or part.startswith(".") for part in rel.split("/") if part):
+            return _text(404, "not found")
+        p = (self.pages_dir / rel).resolve()
+        if not p.is_relative_to(self.pages_dir):
+            return _text(404, "not found")
+        if p.is_dir():
+            if not path.endswith("/"):
+                return _response(301, b"", "text/plain", {"Location": path + "/"})
+            p = p / "index.html"
+        elif not p.exists() and "." not in rel.rsplit("/", 1)[-1]:
+            p = p.with_name(p.name + ".html")
+        if not p.is_file() or not p.resolve().is_relative_to(self.pages_dir):
+            return _text(404, "not found")
+        ctype = CONTENT_TYPES.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        return _response(200, p.read_bytes(), ctype, {"Content-Security-Policy": PAGE_CSP,
+                                                      "Cache-Control": "private, no-cache"})
 
     def _static(self, rel: str, headers) -> Response:
         if "\\" in rel or "\0" in rel or any(part in ("", ".", "..") or part.startswith(".")
@@ -350,7 +411,8 @@ class Relay:
             fwd["seqs"] = [_int(x, -1) for x in seqs[:50]]
         elif op == "spawn":
             fwd.update(account=str(m.get("account") or "")[:100], cwd=str(m.get("cwd") or "")[:1000],
-                       text=str(m.get("text") or "")[:100_000])
+                       text=str(m.get("text") or "")[:100_000],
+                       mode="window" if m.get("mode") == "window" else "background")
         elif op == "send":
             fwd.update(cid=str(m.get("cid") or "")[:64], text=str(m.get("text") or "")[:500_000])
             if images:
@@ -378,10 +440,12 @@ class Relay:
         if t == "sessions":
             self.sessions = m.get("list") if isinstance(m.get("list"), list) else []
             self._broadcast({"t": "sessions", "list": self.sessions})
-        elif t in ("events", "pending"):
+        elif t in ("events", "pending", "agents"):
             key = str(m.get("key"))
-            body = {"t": t, "key": m.get("key")}
-            body["events" if t == "events" else "items"] = m.get("events" if t == "events" else "items")
+            field = {"events": "events", "pending": "items", "agents": "agents"}[t]
+            body = {"t": t, "key": m.get("key"), field: m.get(field)}
+            if t == "agents":
+                body["now"] = m.get("now")
             self._broadcast(body, lambda b: key in b.subs)
         elif t == "reply":
             p = self.pending.pop(str(m.get("id")), None)
@@ -414,6 +478,15 @@ class Relay:
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _b36(n: int) -> str:
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while n:
+        n, r = divmod(n, 36)
+        out = digits[r] + out
+    return out or "0"
 
 
 def _int(v, default: int) -> int:
