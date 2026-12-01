@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.9.0",
       "en": [
         "New Console screen: follow your Claude Code sessions and message them from the phone through your own console server; set its address in Settings."
       ],
