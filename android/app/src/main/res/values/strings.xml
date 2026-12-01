@@ -172,6 +172,22 @@
     <string name="tunnel_error_host_key_changed">The server\'s key changed. If you expected that, tap Trust new host key.</string>
     <string name="tunnel_error_port_in_use">The remote port is busy. Choose another remote port, or stop the other tunnel.</string>
 
+    <!-- Console -->
+    <string name="console_title">Console</string>
+    <string name="console_not_set_up">Console not set up</string>
+    <string name="console_setup_help">Enter the address of your console web page, such as https://example.com/console/. See the project documentation for setup.</string>
+    <string name="console_url">Console address</string>
+    <string name="console_url_hint">https://example.com/console/</string>
+    <string name="console_url_invalid">Enter a valid http:// or https:// address without a user name or password.</string>
+    <string name="console_not_set">Not set</string>
+    <string name="console_load_error">Could not open the console: %1$s</string>
+    <string name="console_ssl_error">The secure connection could not be verified.</string>
+    <string name="console_retry">Retry</string>
+    <string name="console_change_address">Change address</string>
+    <string name="console_file_unavailable">No app is available to choose this file.</string>
+    <string name="console_browser_unavailable">No browser is available to open this link.</string>
+    <string name="console_open_error">The console could not be opened.</string>
+
     <!-- Settings -->
     <string name="settings">Settings</string>
     <string name="port_value">File server port: %1$d</string>

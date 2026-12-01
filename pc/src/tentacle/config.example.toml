@@ -95,3 +95,39 @@ protected = [
   "android/core/src/main/kotlin/dev/tentacle/core/Tokens.kt",
 ]
 
+
+# Optional Claude Code console (see docs/CONSOLE.md). Needs the extra:
+#   pip install -e './pc[console]'
+# The relay serves the web page the phone's Console screen opens; the agent runs
+# on the computer with the Claude Code sessions and connects out to the relay.
+# Both may run on the same computer when the phone reaches it over LAN or Tailscale.
+[console.relay]
+listen = "127.0.0.1:8770"      # use "0.0.0.0:8770" only on a trusted network, else put HTTPS in front
+base_path = "/"                # e.g. "/console/" when a reverse proxy serves it under that path
+password_hash = ""             # web login; generate with `tentacle console password`
+agent_token_sha256 = ""        # from `tentacle console token`
+state_dir = ""                 # login cookies; empty = <data_dir>/console-relay
+login_days = 90
+max_upload_mb = 30             # attachments per message
+
+[console.agent]
+relay_url = ""                 # the console's web address, e.g. "https://example.com/console/"
+token = ""                     # the agent token from `tentacle console token`, or use one of:
+token_file = ""
+token_env = ""
+use_system_proxy = false
+claude_dirs = ["~/.claude"]    # Claude Code config dirs to scan; globs allowed, e.g. ["~/.claude*"]
+launch_shell = ["bash", "-ic"] # runs each launch command; -i makes ~/.bashrc functions and aliases available
+dir_roots = []                 # directories whose subdirectories are offered for new sessions, e.g. ["~/projects"]
+background_tmux_socket = "tentacle-console"   # background sessions run in `tmux -L <this>`
+max_background = 6
+upload_dir = ""                # attachments sent from the console; empty = <data_dir>/console-uploads
+hold_s = 5                     # seconds a sent message waits before it is typed in (recall window)
+
+# Commands the console may start as background sessions (shown by name).
+[[console.agent.launch]]
+name = "claude"
+command = "claude"
+# [[console.agent.launch]]
+# name = "claude-haiku"
+# command = "claude --model haiku"

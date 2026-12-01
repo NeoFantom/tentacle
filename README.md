@@ -221,6 +221,26 @@ Notification SMS (通知类短信) → Allow**; without it, service messages suc
 codes and bank or filing notices are silently left out. Anyone with the phone
 token can read all SMS while sharing is on. See [SMS sharing](docs/SMS.md).
 
+## Claude Code console (optional)
+
+The app's **Console** screen shows a small web console for the Claude Code
+sessions on your computer: live session list, full history, messages and
+attachments typed into a session as your own input (sessions must run inside
+tmux), a five-second recall window, background sessions started from named
+launch commands you configure, and exiting a session. A computer-side agent
+connects out to a relay you run; the relay serves the page behind a password.
+
+```bash
+pc/.venv/bin/pip install -e './pc[console]'
+tentacle console password        # → [console.relay] password_hash
+tentacle console token           # → agent token and its sha256
+tentacle console relay           # where the phone can reach it
+tentacle console agent           # on the computer running Claude Code
+```
+
+Then enter the relay's address under **Settings → Console** in the app. Setup,
+reverse-proxy example and security notes: [Claude Code console](docs/CONSOLE.md).
+
 ## Notifications from the computer
 
 Use `tentacle notify 'The task finished'` for a **Normal alert**. Add
@@ -486,6 +506,10 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 小米、Redmi 和 POCO 还必须在 **应用信息 → 权限 → 通知类短信 → 允许** 中单独授权，否则验证码、银行、备案等服务类短信会被系统直接略过且没有提示。共享开启期间，持有手机 token 的人可以读取全部短信。完整说明见 [短信共享](docs/SMS.md)。
 
 文件操作：`ls [PATH] [-a]` 列目录，`stat PATH` 看元数据，`find [ROOT] --ext jpg,pdf --name TEXT --since 7d --limit 50` 搜索，`recent --since 1d` 看最近文件，`get PATH [DEST]` 下载，`cat PATH --max-bytes N` 读取文本。列表和录音支持 `--json`；`ls / stat / find / recent / calls` 默认显示手机时区，`--local-time` 切换为电脑时区。退出码：`0` 成功（含空列表）、`1` 操作失败、`2` 用法或配置错误、`130` 中断。
+
+### Claude Code 控制台（可选）
+
+应用主界面的 **控制台** 会在应用内打开一个网页控制台，用来查看和操作电脑上的 Claude Code 会话：活着的会话列表、完整历史、发消息和附件（经 tmux 输入，等同本人打字，因此会话需在 tmux 中运行）、5 秒内可撤回、用自己配置的启动命令新建后台会话、退出会话。电脑端运行 `tentacle console agent`，主动连到你自己运行的 `tentacle console relay`；relay 提供网页并用口令登录。安装：`pc/.venv/bin/pip install -e './pc[console]'`；用 `tentacle console password` 和 `tentacle console token` 生成口令哈希与代理令牌，在应用 **设置 → 控制台** 中填写 relay 的网址。服务器地址、令牌和启动命令都在配置文件里，不写进代码。详见 [Claude Code 控制台](docs/CONSOLE.md)。
 
 ### 配置与缓存
 

@@ -14,6 +14,7 @@ dependencies = []
 [project.optional-dependencies]
 whisper = ["faster-whisper>=1.1", "av"]
 funasr = ["funasr>=1.2", "torch", "torchaudio", "av"]
+console = ["websockets>=15"]
 
 [project.scripts]
 tentacle = "tentacle.cli:main"
@@ -23,3 +24,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 tentacle = ["config.example.toml", "gui.html"]
+"tentacle.console" = ["web/*", "web/vendor/*", "web/vendor/katex/*", "web/vendor/katex/fonts/*"]

@@ -172,6 +172,10 @@ class Settings(context: Context) {
         get() = prefs.getString("language", "")!!
         set(value) { prefs.edit().putString("language", value).apply() }
 
+    var consoleUrl: String
+        get() = prefs.getString("console_url", "")!!
+        set(value) { prefs.edit().putString("console_url", value).apply() }
+
     var updateSource: String
         get() = prefs.getString("update_source", null)
             ?: bundledUpdateRepo.takeIf { it.isNotEmpty() }

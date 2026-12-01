@@ -17,6 +17,11 @@ project filing or file-processing task queue. The optional `requests watch`
 process stays running to handle changes requested in the app, as specified
 in [REQUESTS.md](REQUESTS.md).
 
+The optional Claude Code console (`tentacle console relay|agent`, the app's
+Console screen) is a separate, opt-in feature with its own long-running
+processes; it does not use or change the phone HTTP API. See
+[CONSOLE.md](CONSOLE.md).
+
 The automation implementation is preserved on `experimental/automation`.
 Connectivity options, including the Android SSH reverse tunnel and the embedded
 Tailscale node, are documented in [CONNECT.md](CONNECT.md).
@@ -37,10 +42,12 @@ Tailscale node, are documented in [CONNECT.md](CONNECT.md).
 | `calls.py` | Recording metadata, manual listing/pulling and content-addressed transcription cache. |
 | `asr/` | Local ASR backends, transcript validation and rendering. |
 | `timeutil.py` | Shared time parsing and conversion. |
+| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `outbox`, `tmux`, `uploads`, `procs`, `inotify`). Linux-only agent. |
 | `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes, phone notifications, SMS and notifying the phone owner. |
 
 The PC core uses Python ≥ 3.11 standard library only. Optional ASR libraries are
-lazy imports declared as package extras. Android uses Kotlin;
+lazy imports declared as package extras; so is `websockets` for the console
+(`console` extra), imported only by `console/relay.py` and `console/agent.py`. Android uses Kotlin;
 `com.github.mwiede:jsch` and the in-repository Go bridge (`android/tsbridge`,
 built from source with gomobile; it pulls in `tailscale.com`) are the only
 runtime dependencies besides the framework, and both are confined to `:app`. The phone records nothing itself; existing recorders write
@@ -291,6 +298,21 @@ skipped versions, once automatically and on demand from the main-screen footer.
 An upgrade from a version without history shows only the current version's
 notes; a fresh install records the version without opening the dialog.
 
+The main screen's **Console** button opens `ConsoleActivity`, a system
+`android.webkit.WebView` (no added dependency) showing the owner-configured
+console address (`console_url`, app-private preferences, empty by default; set
+on the screen itself or in Settings). `:core` `ConsoleUrl` validates the address
+(http/https only, `https://` added when no scheme is given, no user info) and
+compares origins. Links to the configured origin stay in the WebView; other
+http(s) links open in the system browser and other schemes are ignored.
+JavaScript and DOM storage are on; file and content access, multiple windows,
+mixed content and third-party cookies are off; cookies are flushed on pause so
+the page's login survives restarts. The file chooser serves the page's
+attachment inputs; Back goes back in the page history, then closes the screen;
+rotation does not reload; main-frame load and TLS errors show a Retry / Change
+address panel (TLS errors are never bypassed). Debug builds accept
+`console_url=<url>` and `open_console=true`.
+
 After `MY_PACKAGE_REPLACED`, an update started by Tentacle within the previous
 30 minutes can reopen the main activity only when the owner has opted into the
 system "Display over other apps" permission; Android 10 and newer otherwise
@@ -324,6 +346,8 @@ Lookup: `--config PATH` > `$TENTACLE_CONFIG` >
 | `[calls]` | `timezone`, an optional IANA zone override for recording filenames. |
 | `[asr]` | Backend, language, model, diarisation, device, compute type, initial prompt, hotwords and command template. |
 | `[requests]` | Implementer command, repository, base and push/PR routing; optional personal fork/release and maintainer review command; tests, release, timeout and protected paths. |
+| `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `login_days`, `max_upload_mb`. See [CONSOLE.md](CONSOLE.md). |
+| `[console.agent]` | `relay_url`, token settings, `use_system_proxy`, `claude_dirs`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `upload_dir`, `hold_s`. |
 | `[notify]` | `question_command` (command string, shell-style split into argv without a shell; no default), `question_timeout_s = 300` (positive seconds). Used only for requested question generation. |
 
 Modules receive `Config`; credentials and machine-specific settings stay out of
@@ -522,6 +546,8 @@ needed. Files stay read-only; API writes can
 update an app request status, ask the phone to display an alert, or replace its
 private question bank (see
 [REQUESTS.md](REQUESTS.md) and [NOTIFY.md](NOTIFY.md)). Plain HTTP requires a trusted
-network or encrypted transport. Recordings and transcripts remain local; do not
+network or encrypted transport. The optional console relay grants whoever knows its password read access to
+every live Claude Code session on the agent's computer and the ability to type
+into them; see [CONSOLE.md](CONSOLE.md). Recordings and transcripts remain local; do not
 upload phone content elsewhere without asking. Models may download on first
 use. Recording consent requirements remain the owner's responsibility.

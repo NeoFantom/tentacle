@@ -168,6 +168,11 @@ uses low-latency Wi-Fi mode, older versions high-performance mode. Android may
 ignore low-latency requests while the screen is off or the app is backgrounded;
 this setting is not a connectivity guarantee.
 
+**Console** on the main screen opens the owner's Claude Code console web page
+in a system WebView (see [docs/CONSOLE.md](../docs/CONSOLE.md)). Its address is
+empty until set on that screen or under Settings → Console; the page handles its
+own login, and the cookie persists. Links to other sites open in the browser.
+
 Read-only does not mean private on an untrusted network: anyone with the token
 and network reachability can read shared files. Plain HTTP is unencrypted;
 prefer Tailscale or trusted Wi-Fi. Android/data and Android/obb remain forbidden.

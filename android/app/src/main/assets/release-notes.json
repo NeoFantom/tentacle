@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "New Console screen: follow your Claude Code sessions and message them from the phone through your own console server; set its address in Settings."
+      ],
+      "zh": [
+        "新增“控制台”页面：通过你自己的控制台服务器，在手机上查看 Claude Code 会话并给它们发消息；地址在设置中填写。"
+      ]
+    },
+    {
       "version": "0.8.0",
       "en": [
         "Turn on “Share SMS with the computer” to let your computer find text messages on the phone, including older ones such as a missed filing code; payment messages stay hidden.",

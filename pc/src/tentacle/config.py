@@ -169,6 +169,141 @@ class RequestsConfig:
         return Path(_expand(self.prompt_template)) if self.prompt_template else None
 
 
+def _check_str_fields(obj, where: str, names: tuple[str, ...]) -> None:
+    for name in names:
+        if not isinstance(getattr(obj, name), str):
+            raise ConfigError(f"[{where}] {name} must be a string")
+
+
+def _check_positive(value, where: str, name: str, *, integer: bool = False) -> None:
+    kinds = (int,) if integer else (int, float)
+    if (isinstance(value, bool) or not isinstance(value, kinds)
+            or (not integer and not math.isfinite(value)) or value <= 0):
+        raise ConfigError(f"[{where}] {name} must be a positive {'integer' if integer else 'number'}")
+
+
+@dataclass
+class ConsoleRelayConfig:
+    """`tentacle console relay`: the web console's login page, static files and
+    the forwarder between browsers and one console agent. Stores no session content."""
+    listen: str = "127.0.0.1:8770"
+    base_path: str = "/"
+    password_hash: str = ""         # `tentacle console password`
+    agent_token_sha256: str = ""    # `tentacle console token`
+    state_dir: str = ""             # login cookies; empty = <storage.data_dir>/console-relay
+    login_days: int = 90
+    max_upload_mb: int = 30
+
+    def __post_init__(self) -> None:
+        where = "console.relay"
+        _check_str_fields(self, where, ("listen", "base_path", "password_hash", "agent_token_sha256", "state_dir"))
+        host, sep, port = self.listen.rpartition(":")
+        if not sep or not host or not port.isdigit() or not 0 <= int(port) < 65536:
+            raise ConfigError(f"[{where}] listen must be HOST:PORT")
+        if not self.base_path.startswith("/"):
+            raise ConfigError(f"[{where}] base_path must start with /")
+        if not self.base_path.endswith("/"):
+            self.base_path += "/"
+        _check_positive(self.login_days, where, "login_days", integer=True)
+        _check_positive(self.max_upload_mb, where, "max_upload_mb", integer=True)
+
+    @property
+    def host(self) -> str:
+        return self.listen.rpartition(":")[0].strip("[]")
+
+    @property
+    def port(self) -> int:
+        return int(self.listen.rpartition(":")[2])
+
+
+@dataclass
+class ConsoleLaunch:
+    """A named command the console may start as a background session."""
+    name: str
+    command: str
+
+
+@dataclass
+class ConsoleAgentConfig:
+    """`tentacle console agent`: runs on the computer with the Claude Code sessions."""
+    relay_url: str = ""             # the console's web address, e.g. https://example.com/console/
+    token: str = ""
+    token_file: str = ""
+    token_env: str = ""
+    use_system_proxy: bool = False
+    claude_dirs: list[str] = field(default_factory=lambda: ["~/.claude"])
+    launch_shell: list[str] = field(default_factory=lambda: ["bash", "-ic"])
+    launch: list[Any] = field(default_factory=lambda: [ConsoleLaunch("claude", "claude")])
+    dir_roots: list[str] = field(default_factory=list)
+    background_tmux_socket: str = "tentacle-console"
+    max_background: int = 6
+    upload_dir: str = ""            # empty = <storage.data_dir>/console-uploads
+    hold_s: float = 5
+
+    def __post_init__(self) -> None:
+        where = "console.agent"
+        _check_str_fields(self, where, ("relay_url", "token", "token_file", "token_env",
+                                        "background_tmux_socket", "upload_dir"))
+        if not isinstance(self.use_system_proxy, bool):
+            raise ConfigError(f"[{where}] use_system_proxy must be true or false")
+        for name in ("claude_dirs", "dir_roots"):
+            value = getattr(self, name)
+            if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+                raise ConfigError(f"[{where}] {name} must be an array of non-empty strings")
+        if (not isinstance(self.launch_shell, list) or not self.launch_shell
+                or not all(isinstance(x, str) and x for x in self.launch_shell)):
+            raise ConfigError(f"[{where}] launch_shell must be a non-empty array of non-empty strings")
+        if not isinstance(self.launch, list):
+            raise ConfigError(f"[{where}] launch must be an array of tables")
+        items = []
+        for i, item in enumerate(self.launch):
+            if isinstance(item, dict):
+                item = _build(ConsoleLaunch, item, f"{where}.launch[{i}]")
+            if (not isinstance(item, ConsoleLaunch) or not isinstance(item.name, str)
+                    or not isinstance(item.command, str) or not item.name.strip() or not item.command.strip()):
+                raise ConfigError(f"[{where}.launch[{i}]] needs a non-empty name and command")
+            items.append(item)
+        if len({x.name for x in items}) != len(items):
+            raise ConfigError(f"[{where}] launch names must be unique")
+        self.launch = items
+        if not self.background_tmux_socket or "/" in self.background_tmux_socket:
+            raise ConfigError(f"[{where}] background_tmux_socket must be a plain name")
+        _check_positive(self.max_background, where, "max_background", integer=True)
+        if (isinstance(self.hold_s, bool) or not isinstance(self.hold_s, (int, float))
+                or not math.isfinite(self.hold_s) or self.hold_s < 0):
+            raise ConfigError(f"[{where}] hold_s must be a non-negative number")
+
+    def resolved_token(self) -> str:
+        return PhoneConfig(token=self.token, token_file=self.token_file,
+                           token_env=self.token_env).resolved_token()
+
+    @property
+    def claude_dir_patterns(self) -> list[str]:
+        return [_expand(p) for p in self.claude_dirs]
+
+    @property
+    def dir_root_paths(self) -> list[str]:
+        return [_expand(p) for p in self.dir_roots]
+
+
+@dataclass
+class ConsoleConfig:
+    relay: ConsoleRelayConfig = field(default_factory=ConsoleRelayConfig)
+    agent: ConsoleAgentConfig = field(default_factory=ConsoleAgentConfig)
+
+
+def _build_console(data: Any) -> ConsoleConfig:
+    if not isinstance(data, dict):
+        raise ConfigError("[console] must be a table")
+    unknown = set(data) - {"relay", "agent"}
+    if unknown:
+        raise ConfigError(f"[console] unknown key(s): {', '.join(sorted(unknown))}")
+    return ConsoleConfig(
+        relay=_build(ConsoleRelayConfig, data.get("relay", {}), "console.relay"),
+        agent=_build(ConsoleAgentConfig, data.get("agent", {}), "console.agent"),
+    )
+
+
 @dataclass
 class Config:
     phone: PhoneConfig = field(default_factory=PhoneConfig)
@@ -178,6 +313,7 @@ class Config:
     asr: AsrConfig = field(default_factory=AsrConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     requests: RequestsConfig = field(default_factory=RequestsConfig)
+    console: ConsoleConfig = field(default_factory=ConsoleConfig)
     path: Path | None = None  # file this config was loaded from
 
     @property
@@ -217,13 +353,15 @@ def example_text() -> str:
 
 
 def from_dict(data: dict) -> Config:
-    unknown = set(data) - set(_SECTIONS) - {"sources"}
+    unknown = set(data) - set(_SECTIONS) - {"sources", "console"}
     if unknown:
         raise ConfigError(f"unknown section(s): {', '.join(sorted(unknown))}")
     kwargs: dict[str, Any] = {k: _build(cls, data[k], k) for k, cls in _SECTIONS.items() if k in data}
     srcs = data.get("sources", [])
     if not isinstance(srcs, list):
         raise ConfigError("[[sources]] must be an array of tables")
+    if "console" in data:
+        kwargs["console"] = _build_console(data["console"])
     kwargs["sources"] = [_build(SourceConfig, s, f"sources[{i}]") for i, s in enumerate(srcs)]
     names = [s.name for s in kwargs["sources"]]
     if len(names) != len(set(names)):
@@ -305,4 +443,6 @@ def masked(cfg: Config) -> dict:
     d["path"] = str(cfg.path) if cfg.path else None
     if d["phone"]["token"]:
         d["phone"]["token"] = d["phone"]["token"][:4] + "…"
+    if d["console"]["agent"]["token"]:
+        d["console"]["agent"]["token"] = d["console"]["agent"]["token"][:4] + "…"
     return d

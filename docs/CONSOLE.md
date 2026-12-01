@@ -1,0 +1,223 @@
+# Claude Code console (optional)
+
+The console lets you follow and steer the Claude Code sessions running on your
+computer from the phone: list the live sessions, read each session's full
+history (Markdown and math rendered), type messages and attachments into a
+session as if you were at its terminal, recall a message within five seconds,
+start a background session and end a session. The phone app shows it on its
+**Console** screen; it is an ordinary web page, so a desktop browser works too.
+
+It is opt-in and separate from the phone file server: nothing here changes the
+phone HTTP API, and the computer side needs one optional Python package.
+
+## How it fits together
+
+```
+computer with Claude Code                 relay (any host the phone can reach)        phone
+┌──────────────────────────┐  wss, out   ┌──────────────────────────────────┐  http(s)  ┌──────────────┐
+│ tentacle console agent   │ ──────────▶ │ tentacle console relay           │ ◀──────── │ Console      │
+│ · reads ~/.claude*/      │ Bearer token│ · password login, HttpOnly cookie│           │ screen       │
+│   sessions + transcripts │             │ · serves the web page            │           │ (WebView)    │
+│ · types into tmux panes  │             │ · forwards; stores no content    │           └──────────────┘
+└──────────────────────────┘             └──────────────────────────────────┘
+```
+
+- The **agent** runs on the computer with the Claude Code sessions. It only
+  connects out to the relay. Linux only (it uses `/proc` and inotify); WSL 2
+  counts as Linux.
+- The **relay** serves the web page, checks the password and forwards messages
+  between logged-in pages and the one agent. It keeps the session list and
+  in-flight messages in memory only. On disk it stores the sha256 of each login
+  cookie and its expiry (`<state_dir>/logins.json`); the config holds a scrypt
+  hash of the password and the sha256 of the agent token.
+- Both can run on the same computer when the phone reaches it over the LAN or
+  Tailscale. Otherwise run the relay on a server you control behind HTTPS.
+
+## Install
+
+```bash
+cd tentacle
+pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
+```
+
+## Set up
+
+1. Secrets. On any machine with Tentacle:
+
+   ```bash
+   tentacle console password      # prompts; prints password_hash = "scrypt$…"
+   tentacle console token         # prints token = "…" and agent_token_sha256 = "…"
+   ```
+
+2. Relay config (`[console.relay]` in the relay host's `config.toml`):
+
+   ```toml
+   [console.relay]
+   listen = "127.0.0.1:9876"
+   base_path = "/console/"          # "/" when nothing else shares the host
+   password_hash = "scrypt$…"
+   agent_token_sha256 = "…"
+   ```
+
+   Start it with `tentacle console relay` (keep it running, e.g. as a systemd
+   service). Behind HTTPS, forward the path and WebSocket upgrades and pass the
+   scheme, for example with nginx:
+
+   ```nginx
+   location /console/ {
+       proxy_pass http://127.0.0.1:9876;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_set_header Host $host;
+       proxy_set_header X-Real-IP $remote_addr;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_read_timeout 1h;
+       client_max_body_size 1m;
+   }
+   ```
+
+   The login cookie is marked `Secure` when `X-Forwarded-Proto` is `https`.
+   Plain HTTP (`listen = "0.0.0.0:9876"`) is only for a trusted network such as
+   your LAN or tailnet: the password and the session content travel unencrypted.
+
+3. Agent config (`[console.agent]` on the computer with Claude Code):
+
+   ```toml
+   [console.agent]
+   relay_url = "https://example.com/console/"   # the same address the phone opens
+   token = "…"                                  # or token_file / token_env
+   claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
+   launch_shell = ["bash", "-ic"]
+   dir_roots = ["~/projects"]
+
+   [[console.agent.launch]]
+   name = "claude"
+   command = "claude"
+
+   [[console.agent.launch]]
+   name = "claude-haiku"
+   command = "claude --model haiku"
+   ```
+
+   Start it with `tentacle console agent`. A systemd user unit is a good fit:
+
+   ```ini
+   # ~/.config/systemd/user/tentacle-console-agent.service
+   [Unit]
+   Description=Tentacle console agent
+   After=network-online.target
+
+   [Service]
+   ExecStart=%h/path/to/tentacle/pc/.venv/bin/tentacle console agent
+   Restart=always
+   RestartSec=3
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   `systemctl --user enable --now tentacle-console-agent`.
+
+4. Phone: **Settings → Console → Console address**, enter the relay's web
+   address (for example `https://example.com/console/`, or
+   `http://100.64.0.1:9876/` over Tailscale), Save, then open **Console** on the
+   main screen and log in with the password. The login is remembered.
+
+## Sending messages: run Claude Code inside tmux
+
+The console types a message into a session by pasting it into the session's
+tmux pane and pressing Enter — exactly what you would do at the keyboard, so
+Claude Code treats it as your own input. Sessions not running inside tmux are
+**view only**; the page says so. Start Claude Code inside tmux, for example
+`tmux new -s work claude`, or make your shell start it in tmux.
+
+The agent finds the pane from the Claude process's `TMUX`/`TMUX_PANE`
+environment (checked against the process's terminal), otherwise by terminal
+among the panes of the default tmux server and the background server.
+
+A sent message waits five seconds (`hold_s`) before it is typed in; until then
+**Recall** cancels it and puts the text back in the box, and **Send now** skips
+the wait. Once typed in it cannot be taken back. Messages that could not reach
+the agent stay on the page and are sent when it reconnects; each carries an id,
+so a resend is never typed twice. Attachments (up to 10 per message, about
+30 MB) are saved under `upload_dir` (default `<data_dir>/console-uploads/`) and
+their paths are appended to the message for Claude to read.
+
+## Background sessions and launch commands
+
+**New session** starts one of the configured `[[console.agent.launch]]`
+commands in a chosen directory, in its own tmux server
+(`tmux -L tentacle-console`), so it appears in no terminal window. The command
+runs as `launch_shell + ['<command> "$@"', …]`; with `["bash", "-ic"]` your
+`~/.bashrc` functions and aliases work (for example a function that sets
+`CLAUDE_CONFIG_DIR` and a proxy). The directory and the optional first message
+are passed as separate arguments, never pasted into a shell string. The agent
+answers Claude Code's first-run "trust this folder" and "allow external
+imports" prompts for the directory you chose; any other prompt makes the start
+fail after 45 seconds with the last screen shown. At most `max_background`
+background sessions run at once. Attach to one in a terminal with
+`tmux -L tentacle-console attach -t <name>` (`tmux -L tentacle-console ls`).
+When the agent runs as a systemd service, the background tmux server is started
+in its own scope, so restarting the agent does not end background sessions.
+
+**Exit** ends a session the way quitting it in the terminal does: the agent
+sends SIGTERM to the Claude Code process (background sessions: closes their
+tmux session) and waits until the process is gone. Sessions started by a
+program through the Agent SDK and sessions without a terminal cannot be ended
+from the console.
+
+## What the agent reads
+
+For each `claude_dirs` entry the agent watches `sessions/<pid>.json` (Claude
+Code's registry of running sessions; a record counts only when the process
+start time matches, so stale records are ignored) and the session's transcript
+`projects/<encoded cwd>/<sessionId>.jsonl`. Transcripts are parsed into a
+compact event stream: prompts, replies, tool calls (inputs clipped to 3000
+characters, results to 1500, both fetched only when opened), task
+notifications and compaction notices. Thinking blocks and sub-agent internals
+are not shown. These files are Claude Code internals rather than a public
+interface; if a Claude Code update changes them, sessions may disappear from
+the list until the agent is updated.
+
+## Protocol (agent ↔ relay ↔ page)
+
+JSON text frames over WebSocket. Page → relay: `sub` (keys of sessions being
+viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
+`flush`, `retry`, `dismiss`, `dirs`, `spawn`, `kill`. The relay assigns an id,
+forwards to the agent, and routes the agent's `reply` back (or a `transient`
+error when the agent is offline or does not answer). Agent → relay:
+`sessions` (the full list, broadcast), `events` and `pending` (only to pages
+viewing that session). HTTP: `GET <base>api/me`, `GET <base>api/login` with
+`X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
+`X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an
+`Origin` matching the host) and `<base>agent` (`Authorization: Bearer <token>`).
+The agent protocol is the same as the one used by the private tool this module
+was ported from, so the agent also works with a relay of that tool.
+
+## Security and limits
+
+- Anyone with the password can read every live session's history and type into
+  sessions as you. Use a long password, HTTPS, and keep the relay's port closed
+  to the public unless it is behind HTTPS.
+- Logins are limited to 5 failures per address per 10 minutes and 30 overall
+  per hour. Log out on the page, or delete `logins.json` and restart the relay
+  to end every login.
+- The page uses a strict Content Security Policy (scripts only from the relay)
+  and sanitises rendered Markdown with DOMPurify. Third-party code bundled with
+  the page: marked, DOMPurify and KaTeX (see
+  `pc/src/tentacle/console/web/vendor/LICENSES.md`).
+- The phone's Console screen keeps links to the console's own origin inside the
+  app and opens every other link in the system browser.
+
+## Troubleshooting
+
+- Page shows "agent offline": the computer is off or asleep, or the agent is not
+  running (`journalctl --user -u tentacle-console-agent`). An HTTP 403 in the
+  agent log means the token does not match `agent_token_sha256`.
+- A session is missing: check that its config dir is in `claude_dirs` and that
+  `sessions/<pid>.json` exists.
+- Sending is disabled: the session is not inside tmux (see above).
+- A new background session fails with a screen dump: Claude Code showed a prompt
+  the agent does not answer (for example an expired login); start it once in a
+  terminal.

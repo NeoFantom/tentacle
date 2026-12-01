@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<title data-i18n="pageTitle">Console</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="app.css">
+<script src="vendor/marked.min.js" defer></script>
+<script src="vendor/purify.min.js" defer></script>
+<script src="vendor/katex/katex.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card">
+    <h1 data-i18n="productName">Claude Code console</h1>
+    <input id="pw" type="password" autocomplete="current-password" data-i18n-placeholder="passwordPlaceholder" placeholder="Password" required>
+    <button type="submit" data-i18n="login">Log in</button>
+    <p id="login-err" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <aside id="side" class="side">
+    <header class="side-head">
+      <span class="brand" data-i18n="productName">Claude Code console</span>
+      <span class="side-head-r"><button id="new-sess" class="link new-sess" data-i18n="newSession" data-i18n-title="newSessionTitle" title="Start a new Claude Code session in the background">+ New session</button><span id="agent-dot" class="agent-dot" data-i18n-title="localAgent" title="Local agent"></span></span>
+    </header>
+    <div id="agent-banner" class="banner" data-i18n="agentOfflineBanner" hidden>The local agent is offline: the computer may be off, asleep, or disconnected.</div>
+    <ul id="sessions" class="sessions"></ul>
+    <footer class="side-foot"><span id="diag" class="diag"></span><button id="logout" class="link" data-i18n="logout">Log out</button></footer>
+  </aside>
+
+  <div id="backdrop" class="backdrop"></div>
+  <main id="main" class="main">
+    <header class="conv-head">
+      <button id="menu" class="menu" data-i18n="selectSession" data-i18n-aria="selectSessionAria" aria-label="Select session">☰ Select session</button>
+      <div class="conv-title">
+        <div id="conv-name" class="conv-name" data-i18n="chooseSession">Choose a session</div>
+        <div id="conv-meta" class="conv-meta"></div>
+      </div>
+      <div class="conv-tools">
+        <button id="exit-sess" class="link danger exit-sess" type="button" data-i18n="exit" hidden>Exit</button>
+        <button id="collapse-all" class="link" data-i18n="collapseAll" data-i18n-title="collapseAllTitle" title="Collapse all replies">Collapse all</button>
+      </div>
+    </header>
+    <div id="scroller" class="scroller">
+      <div class="wrap">
+        <div id="more" class="more" hidden><button id="more-btn" data-i18n="loadEarlier">Load 20 earlier turns</button></div>
+        <div id="turns" class="turns"></div>
+        <div id="pending" class="pending" hidden></div>
+        <div id="empty" class="empty"><span class="wide-only" data-i18n="emptyWide">Choose an active session on the left.</span><span class="narrow-only" data-i18n="emptyNarrow">Tap Select session in the top left, then choose an active session.</span></div>
+      </div>
+    </div>
+    <button id="new-pill" class="new-pill" data-i18n="newMessages" hidden>New messages ↓</button>
+    <form id="composer" class="composer" hidden>
+      <div class="wrap"><div id="thumbs" class="thumbs" hidden></div></div>
+      <div class="wrap composer-inner">
+        <div class="attach-wrap">
+          <button id="attach" class="attach icon-btn" type="button" data-i18n-title="addAttachmentTitle" title="Add an image or file; you can also paste or drop one" data-i18n-aria="addAttachmentAria" aria-label="Add an image or file" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+          <div id="attach-menu" class="attach-menu" role="menu" hidden>
+            <label for="file-img" role="menuitem"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="M4 18l5.5-5.5 4 4L16 14l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span data-i18n="image">Image</span></label>
+            <label for="file-any" role="menuitem"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span data-i18n="file">File</span></label>
+          </div>
+        </div>
+        <!-- Keep these inputs visually hidden rather than using display:none: some Android browsers ignore clicks on labels for display:none file inputs. -->
+        <input id="file-img" class="file-in" type="file" accept="image/*" multiple tabindex="-1">
+        <input id="file-any" class="file-in" type="file" multiple tabindex="-1">
+        <div class="input-box">
+          <textarea id="input" rows="1" data-i18n-placeholder="messagePlaceholder" placeholder="Message this session"></textarea>
+        </div>
+        <div class="send-col">
+          <button id="expand" class="expand" type="button" data-i18n-title="fullscreenEditor" title="Full-screen editor" data-i18n-aria="fullscreenEditor" aria-label="Full-screen editor" hidden>⤢</button>
+          <button id="send" class="icon-btn" type="submit" data-i18n-title="sendTitle" title="Send (Ctrl+Enter)" data-i18n-aria="send" aria-label="Send"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.99.99 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z" fill="currentColor"/></svg></button>
+        </div>
+      </div>
+      <div class="wrap"><div id="via" class="via"></div></div>
+    </form>
+  </main>
+</div>
+
+<dialog id="new-dlg" class="dlg">
+  <form id="new-form" method="dialog">
+    <h2 data-i18n="newBackgroundSession">New background session</h2>
+    <p class="dlg-note" data-i18n="newSessionNote">Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.</p>
+    <label><span data-i18n="command">Command</span><select id="ns-account"></select></label>
+    <label><span data-i18n="workingDirectory">Working directory (an existing absolute path on the computer)</span><input id="ns-cwd" autocomplete="off" spellcheck="false" data-i18n-placeholder="workingDirectoryPlaceholder" placeholder="~/projects/…" required></label>
+    <div id="ns-dirs" class="ns-dirs"></div>
+    <label><span data-i18n="firstMessage">First message (optional)</span><textarea id="ns-text" rows="3" data-i18n-placeholder="firstMessagePlaceholder" placeholder="Send when the session starts"></textarea></label>
+    <p id="ns-err" class="err"></p>
+    <div class="dlg-btns"><button type="button" id="ns-cancel" class="ghost" data-i18n="cancel">Cancel</button><button type="submit" id="ns-go" data-i18n="start">Start</button></div>
+  </form>
+</dialog>
+
+<dialog id="exit-dlg" class="dlg">
+  <form id="exit-form" method="dialog">
+    <h2 id="ex-title" data-i18n="exitSessionQuestion">Exit this session?</h2>
+    <p id="ex-body" class="dlg-note"></p>
+    <p id="ex-err" class="err"></p>
+    <div class="dlg-btns"><button type="button" id="ex-cancel" class="ghost" data-i18n="cancel">Cancel</button><button type="submit" id="ex-go" class="danger" data-i18n="exit">Exit</button></div>
+  </form>
+</dialog>
+</body>
+</html>

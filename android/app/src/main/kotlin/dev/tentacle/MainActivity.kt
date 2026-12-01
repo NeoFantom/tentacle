@@ -40,6 +40,7 @@ import dev.tentacle.core.IpAddresses
 import dev.tentacle.core.InstalledVersionHistory
 import dev.tentacle.core.ReleaseNotes
 import dev.tentacle.core.AppRequest
+import dev.tentacle.core.ConsoleUrl
 import dev.tentacle.core.RequestStore
 import dev.tentacle.core.RequestText
 import dev.tentacle.core.ServerInfo
@@ -169,6 +170,9 @@ class MainActivity : Activity() {
     private lateinit var updateStatusText: TextView
     private lateinit var checkUpdates: Button
     private lateinit var updateSourceField: EditText
+    private lateinit var consoleUrlText: TextView
+    private lateinit var consoleUrlField: EditText
+    private var lastConsoleUrl = ""
 
     private var statusSubscription: AutoCloseable? = null
     private var tunnelSubscription: AutoCloseable? = null
@@ -284,6 +288,11 @@ class MainActivity : Activity() {
             debugUpdateSourceChanged = true
             intent.removeExtra("update_source")
         }
+        intent.getStringExtra("console_url")?.let { input ->
+            ConsoleUrl.normalize(input)?.let { settings.consoleUrl = it }
+            intent.removeExtra("console_url")
+            syncConsoleSettings()
+        }
         var tailnetChanged = false
         intent.getStringExtra("tailnet_control_url")?.let { settings.tailnetControlUrl = it.trim(); tailnetChanged = true }
         intent.getStringExtra("tailnet_auth_key")?.let { settings.tailnetAuthKey = it.trim(); tailnetChanged = true }
@@ -351,6 +360,10 @@ class MainActivity : Activity() {
         }
         if (intent.getBooleanExtra("request_send", false)) requestSend.performClick()
         if (intent.getBooleanExtra("request_bug", false)) requestBug.performClick()
+        if (intent.getBooleanExtra("open_console", false)) {
+            intent.removeExtra("open_console")
+            startActivity(Intent(this, dev.tentacle.console.ConsoleActivity::class.java))
+        }
         if (intent.getBooleanExtra("request_retry_first_failed", false)) {
             intent.removeExtra("request_retry_first_failed")
             refreshRequests()
@@ -403,6 +416,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        syncConsoleSettings()
         activityVisible = true
         AfterUpdate.cancelNotification(this)
         maybeShowWhatsNew()
@@ -509,6 +523,9 @@ class MainActivity : Activity() {
         heroSection()
         notifyInbox = button(card(), getString(R.string.notify_inbox), ButtonKind.OUTLINE, fill = true) {
             startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
+        }
+        button(card(), getString(R.string.console_title), ButtonKind.OUTLINE, fill = true) {
+            startActivity(Intent(this, dev.tentacle.console.ConsoleActivity::class.java))
         }
         attentionSection()
         requestsSection()
@@ -928,6 +945,30 @@ class MainActivity : Activity() {
         codesSection(body)
         phoneNotificationsSection(body)
         smsSection(body)
+        text(body, getString(R.string.console_title), 16f, bold = true)
+        consoleUrlText = text(body, "", 13f, secondary = true)
+        consoleUrlField = field(body, R.string.console_url, settings.consoleUrl, getString(R.string.console_url_hint))
+        lastConsoleUrl = settings.consoleUrl
+        updateConsoleUrlText()
+        val consoleActions = buttonRow(body)
+        button(consoleActions, getString(R.string.save), ButtonKind.TONAL, fill = true) {
+            val normalized = ConsoleUrl.normalize(consoleUrlField.text.toString())
+            if (normalized == null) {
+                consoleUrlField.error = getString(R.string.console_url_invalid)
+            } else {
+                settings.consoleUrl = normalized
+                lastConsoleUrl = normalized
+                consoleUrlField.setText(normalized)
+                updateConsoleUrlText()
+            }
+        }
+        button(consoleActions, getString(R.string.clear), ButtonKind.OUTLINE, fill = true) {
+            settings.consoleUrl = ""
+            lastConsoleUrl = ""
+            consoleUrlField.setText("")
+            consoleUrlField.error = null
+            updateConsoleUrlText()
+        }
         val portRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL }
         portText = text(portRow, "", 15f).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         button(portRow, getString(R.string.change), ButtonKind.OUTLINE) { changePort() }
@@ -953,6 +994,20 @@ class MainActivity : Activity() {
             settings.updateSource = updateSourceField.text.toString().trim()
             AppUpdater.check(this, manual = true)
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(10) }
+    }
+
+    private fun syncConsoleSettings() {
+        if (!::consoleUrlField.isInitialized) return
+        val saved = settings.consoleUrl
+        if (saved != lastConsoleUrl) {
+            lastConsoleUrl = saved
+            consoleUrlField.setText(saved)
+        }
+        updateConsoleUrlText()
+    }
+
+    private fun updateConsoleUrlText() {
+        consoleUrlText.text = settings.consoleUrl.ifEmpty { getString(R.string.console_not_set) }
     }
 
     private fun notifySection(body: LinearLayout) {

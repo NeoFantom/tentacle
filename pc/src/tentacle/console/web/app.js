@@ -1,0 +1,1241 @@
+"use strict";
+// Browser UI: sessions, turn-based history, live updates, and messaging.
+(() => {
+  const I18N = {
+    "en": {
+      "justNow": "Just now",
+      "minutesAgo": "{n} min ago",
+      "hoursAgo": "{n} hr ago",
+      "daysAgo": "{n} days ago",
+      "locale": "en",
+      "connectTimeout": "Connection timed out; reconnecting",
+      "disconnected": "Connection lost",
+      "notConnected": "Not connected to the server yet",
+      "serverTimeout": "The server did not reply",
+      "probeTimeout": "Connection is not responding; reconnecting",
+      "failed": "Failed",
+      "agentOnline": "Computer agent online",
+      "agentOffline": "Computer agent offline",
+      "noSessions": "No running sessions",
+      "waitAgent": "Waiting for the computer agent…",
+      "session": "Session",
+      "sessionEnded": "Session ended",
+      "exitOffline": "The computer agent is offline. Reconnect before exiting the session.",
+      "exitHint": "Exit this Claude Code session, as you would in the terminal",
+      "working": "Working",
+      "idle": "Idle",
+      "offlineQueue": "Computer agent offline: new messages stay here and are sent after reconnecting",
+      "sessionStopped": "This session is no longer running",
+      "tmuxHint": "Sent into the terminal through tmux, exactly as if you typed it.",
+      "viewOnly": "View only: this session is not running inside tmux, so the console cannot type into it. Start Claude Code inside tmux to send messages from here.",
+      "loading": "Loading…",
+      "connecting": "Connecting to the server…",
+      "collapse": "Collapse",
+      "you": "You",
+      "claude": "Claude",
+      "noOutput": "(No output)",
+      "expandText": "Show full text ↓",
+      "collapseText": "Collapse ↑",
+      "emptySession": "No messages in this session yet.",
+      "collapseAll": "Collapse all",
+      "expandAll": "Expand all",
+      "readFileError": "Could not read this file",
+      "readImageError": "Could not read this image",
+      "attachmentTotal": "Attachments would exceed 30 MB; split them into separate messages",
+      "exitFull": "Exit full-screen editor",
+      "lostHeld": "The computer agent restarted; this message was not sent",
+      "lostSending": "The computer agent restarted; check the transcript before resending",
+      "submitting": "Submitting…",
+      "recall": "Recall",
+      "recalling": "Recalling…",
+      "flush": "Send now",
+      "sending": "Typing into the terminal…",
+      "sentWaiting": "Typed into the terminal, waiting for Claude to read it",
+      "sentBusy": "Typed into the terminal; Claude will read it after the current step",
+      "dismiss": "Hide",
+      "queuedBusy": "Queued in the session; Claude will read it after the current step",
+      "queuedReady": "Received by the session; processing shortly",
+      "retry": "Retry",
+      "restore": "Restore to composer",
+      "forget": "Delete",
+      "resend": "Resend",
+      "notSent": "Not sent",
+      "pending": "Pending",
+      "sendingNow": "Sending…",
+      "start": "Start",
+      "starting": "Starting… (about 10 seconds)",
+      "cannotExit": "This session cannot be exited here",
+      "alreadyEnded": "The session has ended.",
+      "gotIt": "Got it",
+      "exit": "Exit",
+      "cancel": "Cancel",
+      "exiting": "Exiting…",
+      "exited": "This session has exited.",
+      "tryAgain": "Try again",
+      "loginFailed": "Login failed",
+      "backgroundHint": "Background session started from the console",
+      "background": "Background",
+      "historyError": "Could not load history: {error}",
+      "connectionDiag": "Connection {seconds}s",
+      "historyDiag": "Initial history {seconds}s / {size}",
+      "fromPeer": "From {from}",
+      "expandReply": "Expand ({n} reply segments)",
+      "listSeparator": ", ",
+      "toolCall": "1 tool call: {names}",
+      "toolCalls": "{n} tool calls: {names}",
+      "toolErrors": " ({n} failed)",
+      "collapseTurn": "Collapse this turn ↑",
+      "detailError": "Could not load: {error}",
+      "fileTooLarge": "Too large ({size}; limit 25 MB)",
+      "attachmentCount": "Attach up to {n} images or files per message",
+      "fileError": "{name}: {error}",
+      "remove": "Remove",
+      "imageCount": "{n} images",
+      "fileCount": "{n} files",
+      "localRetry": "Not sent yet: {error}. Will retry after reconnecting",
+      "sendError": "Not sent: {error}",
+      "attached": "Attached",
+      "holdCountdown": "Sending in {n}s; recall before then",
+      "actionError": "{action} failed: {error}",
+      "recallRetry": "Recall not sent yet: {error}. Will retry after reconnecting",
+      "recallError": "Recall failed: {error}",
+      "dirsError": "Could not load directory suggestions: {error}",
+      "spawnError": "Could not start: {error}",
+      "exitTitle": "Exit “{title}”?",
+      "exitDetails": "{account} · {cwd} · pid {pid}. ",
+      "exitBusy": "It is working right now; exiting interrupts the current step. ",
+      "exitNote": "Claude Code shuts down normally (like quitting it in the terminal). Background sessions are closed together with their tmux session. The transcript is kept; you can continue it later with claude --resume.",
+      "exitError": "Could not exit: {error}",
+      "kilobytes": "{n} KB",
+      "megabytes": "{n} MB",
+      "imageName": "image",
+      "fileName": "file",
+      "pageTitle": "Console",
+      "productName": "Claude Code console",
+      "passwordPlaceholder": "Password",
+      "login": "Log in",
+      "newSession": "+ New session",
+      "newSessionTitle": "Start a new Claude Code session in the background",
+      "localAgent": "Local agent",
+      "agentOfflineBanner": "The local agent is offline: the computer may be off, asleep, or disconnected.",
+      "logout": "Log out",
+      "selectSession": "☰ Select session",
+      "selectSessionAria": "Select session",
+      "chooseSession": "Choose a session",
+      "collapseAllTitle": "Collapse all replies",
+      "loadEarlier": "Load 20 earlier turns",
+      "emptyWide": "Choose an active session on the left.",
+      "emptyNarrow": "Tap Select session in the top left, then choose an active session.",
+      "newMessages": "New messages ↓",
+      "addAttachmentTitle": "Add an image or file; you can also paste or drop one",
+      "addAttachmentAria": "Add an image or file",
+      "image": "Image",
+      "file": "File",
+      "messagePlaceholder": "Message this session",
+      "fullscreenEditor": "Full-screen editor",
+      "sendTitle": "Send (Ctrl+Enter)",
+      "send": "Send",
+      "newBackgroundSession": "New background session",
+      "newSessionNote": "Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.",
+      "command": "Command",
+      "workingDirectory": "Working directory (an existing absolute path on the computer)",
+      "workingDirectoryPlaceholder": "~/projects/…",
+      "firstMessage": "First message (optional)",
+      "firstMessagePlaceholder": "Send when the session starts",
+      "exitSessionQuestion": "Exit this session?",
+      "expandIcon": "⤢",
+      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}"
+    },
+    "zh": {
+      "justNow": "刚刚",
+      "minutesAgo": "{n} 分钟前",
+      "hoursAgo": "{n} 小时前",
+      "daysAgo": "{n} 天前",
+      "locale": "zh-CN",
+      "connectTimeout": "连接超时，重连中",
+      "disconnected": "连接断开",
+      "notConnected": "还没连上服务器",
+      "serverTimeout": "服务器没有回应",
+      "probeTimeout": "连接没有回应，重连中",
+      "failed": "失败",
+      "agentOnline": "本机代理在线",
+      "agentOffline": "本机代理不在线",
+      "noSessions": "没有活着的会话",
+      "waitAgent": "等本机代理上线…",
+      "session": "会话",
+      "sessionEnded": "会话已结束",
+      "exitOffline": "本机代理暂时不在线，连上后才能退出会话。",
+      "exitHint": "退出这个 Claude Code 会话（相当于在终端里退出它）",
+      "working": "正在工作",
+      "idle": "空闲",
+      "offlineQueue": "本机代理暂时不在线：现在发的消息先留在本页，连上后自动发出",
+      "sessionStopped": "这个会话已经不在运行",
+      "tmuxHint": "经 tmux 送进终端：等同你本人打字。",
+      "viewOnly": "仅供查看：这个会话未在 tmux 中运行，控制台无法向它输入。请在 tmux 中启动 Claude Code，即可从这里发送消息。",
+      "loading": "加载中…",
+      "connecting": "连接服务器…",
+      "collapse": "收起",
+      "you": "你",
+      "claude": "Claude",
+      "noOutput": "（无输出）",
+      "expandText": "展开全文 ↓",
+      "collapseText": "收起 ↑",
+      "emptySession": "这个会话还没有消息。",
+      "collapseAll": "全部收起",
+      "expandAll": "全部展开",
+      "readFileError": "读不出这个文件",
+      "readImageError": "读不出这张图",
+      "attachmentTotal": "加上它总共超过 30 MB，分几条发",
+      "exitFull": "退出全屏编辑",
+      "lostHeld": "本机代理重启过，这条没有发出去",
+      "lostSending": "本机代理重启过，不确定这条发出去没有，先看看会话记录",
+      "submitting": "正在提交…",
+      "recall": "撤回",
+      "recalling": "正在撤回…",
+      "flush": "立即发送",
+      "sending": "正在送进终端…",
+      "sentWaiting": "已送进终端，等 Claude 读到",
+      "sentBusy": "已送进终端，Claude 这一步结束后读到",
+      "dismiss": "隐藏",
+      "queuedBusy": "已进入会话的待处理队列，Claude 这一步结束后读到",
+      "queuedReady": "会话已收到，马上处理",
+      "retry": "重试",
+      "restore": "放回输入框",
+      "forget": "删掉",
+      "resend": "重发",
+      "notSent": "未发出",
+      "pending": "待送达",
+      "sendingNow": "正在发出…",
+      "start": "开始",
+      "starting": "启动中…（约 10 秒）",
+      "cannotExit": "这个会话不能从这里退出",
+      "alreadyEnded": "会话已经结束。",
+      "gotIt": "知道了",
+      "exit": "退出",
+      "cancel": "取消",
+      "exiting": "退出中…",
+      "exited": "已退出这个会话。",
+      "tryAgain": "再试一次",
+      "loginFailed": "登录失败",
+      "backgroundHint": "网页开的后台会话",
+      "background": "后台",
+      "historyError": "取不到历史：{error}",
+      "connectionDiag": "连接 {seconds}s",
+      "historyDiag": "首屏历史 {seconds}s / {size}",
+      "fromPeer": "来自 {from}",
+      "expandReply": "展开（{n} 段回复）",
+      "listSeparator": "、",
+      "toolCall": "1 个工具调用：{names}",
+      "toolCalls": "{n} 个工具调用：{names}",
+      "toolErrors": "（{n} 个出错）",
+      "collapseTurn": "收起这一轮 ↑",
+      "detailError": "取不到：{error}",
+      "fileTooLarge": "太大了（{size}，上限 25 MB）",
+      "attachmentCount": "一条消息最多附 {n} 个图片或文件",
+      "fileError": "{name}：{error}",
+      "remove": "去掉",
+      "imageCount": "{n} 张图",
+      "fileCount": "{n} 个文件",
+      "localRetry": "还没送出去：{error}。连上后自动重发",
+      "sendError": "没发出去：{error}",
+      "attached": "附",
+      "holdCountdown": "{n} 秒后发出，之前可以撤回",
+      "actionError": "{action}没成功：{error}",
+      "recallRetry": "撤回请求还没送到：{error}。连上后接着撤回",
+      "recallError": "撤回没成功：{error}",
+      "dirsError": "取不到目录候选：{error}",
+      "spawnError": "没开起来：{error}",
+      "exitTitle": "退出「{title}」？",
+      "exitDetails": "{account} · {cwd} · pid {pid}。",
+      "exitBusy": "它正在工作，退出会立即打断当前这一步。",
+      "exitNote": "Claude Code 会正常关闭（相当于在终端里退出）。后台会话会连同其 tmux 会话一起关闭。会话记录保留，之后可在终端用 claude --resume 接着用。",
+      "exitError": "没退出：{error}",
+      "kilobytes": "{n} KB",
+      "megabytes": "{n} MB",
+      "imageName": "图片",
+      "fileName": "文件",
+      "pageTitle": "控制台",
+      "productName": "Claude Code 控制台",
+      "passwordPlaceholder": "口令",
+      "login": "登录",
+      "newSession": "＋ 新会话",
+      "newSessionTitle": "在后台启动新的 Claude Code 会话",
+      "localAgent": "本机代理",
+      "agentOfflineBanner": "本机代理不在线：电脑可能已关机、睡眠或断网。",
+      "logout": "退出登录",
+      "selectSession": "☰ 选择会话",
+      "selectSessionAria": "选择会话",
+      "chooseSession": "选择会话",
+      "collapseAllTitle": "收起所有回复",
+      "loadEarlier": "加载更早的 20 轮",
+      "emptyWide": "在左侧选择一个正在运行的会话。",
+      "emptyNarrow": "点左上角“选择会话”，再选择一个正在运行的会话。",
+      "newMessages": "有新消息 ↓",
+      "addAttachmentTitle": "添加图片或文件（也可粘贴或拖入）",
+      "addAttachmentAria": "添加图片或文件",
+      "image": "图片",
+      "file": "文件",
+      "messagePlaceholder": "给这个会话发消息",
+      "fullscreenEditor": "全屏编辑",
+      "sendTitle": "发送（Ctrl+Enter）",
+      "send": "发送",
+      "newBackgroundSession": "新建后台会话",
+      "newSessionNote": "在电脑上后台启动 Claude Code（使用独立的 tmux 服务器，不显示在任何终端窗口中）。你发送的消息会作为你自己的输入键入其中。",
+      "command": "启动命令",
+      "workingDirectory": "工作目录（电脑上已存在的绝对路径）",
+      "workingDirectoryPlaceholder": "~/projects/…",
+      "firstMessage": "首条消息（可不填）",
+      "firstMessagePlaceholder": "会话启动后立即发送",
+      "exitSessionQuestion": "退出这个会话？",
+      "expandIcon": "⤢",
+      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}"
+    }
+  };
+  const language = (navigator.languages || [navigator.language || ""]).some((lang) => /^zh/i.test(lang)) ? "zh" : "en";
+  function t(key, vars = {}) {
+    return I18N[language][key].replace(/\{(\w+)\}/g, (match, name) => String(vars[name] ?? match));
+  }
+  document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+  function localize() {
+    for (const [attribute, target] of [["data-i18n", null], ["data-i18n-placeholder", "placeholder"], ["data-i18n-title", "title"], ["data-i18n-aria", "aria-label"]]) {
+      document.querySelectorAll(`[${attribute}]`).forEach((el) => {
+        if (target) el.setAttribute(target, t(el.getAttribute(attribute)));
+        else el.textContent = t(el.getAttribute(attribute));
+      });
+    }
+  }
+  const $ = (s) => document.querySelector(s);
+  const BASE = location.pathname.replace(/\/[^/]*$/, "/"); // Preserve the relay path prefix.
+  const FIRST_TURNS = 8;    // Fetch the latest eight turns first; paginate when scrolling up.
+  const PAGE_TURNS = 20;
+
+  // ---------- Markdown and math ----------
+  function tex(src, display) {
+    try {
+      return katex.renderToString(src, { displayMode: display, throwOnError: false, output: "htmlAndMathml", strict: "ignore" });
+    } catch (e) {
+      return `<code>${esc(src)}</code>`;
+    }
+  }
+  function setupMarked() {
+    marked.use({
+      gfm: true,
+      breaks: false,
+      extensions: [
+        {
+          name: "mathBlock", level: "block",
+          start(src) { const m = src.match(/\$\$|\\\[/); return m ? m.index : undefined; },
+          tokenizer(src) {
+            const m = src.match(/^\$\$([\s\S]+?)\$\$[ \t]*(?:\n|$)/) || src.match(/^\\\[([\s\S]+?)\\\][ \t]*(?:\n|$)/);
+            if (m) return { type: "mathBlock", raw: m[0], text: m[1].trim() };
+          },
+          renderer(t) { return `<div class="math-block">${tex(t.text, true)}</div>\n`; },
+        },
+        {
+          name: "mathInline", level: "inline",
+          start(src) { const m = src.match(/\$|\\\(/); return m ? m.index : undefined; },
+          tokenizer(src) {
+            let m = src.match(/^\$\$([\s\S]+?)\$\$/);
+            if (m) return { type: "mathInline", raw: m[0], text: m[1].trim(), display: true };
+            m = src.match(/^\\\(([\s\S]+?)\\\)/);
+            if (m) return { type: "mathInline", raw: m[0], text: m[1], display: false };
+            // Require non-space boundaries and no trailing digit to avoid treating prices as math.
+            m = src.match(/^\$(?=\S)((?:\\.|[^\\$\n])+?)(?<=\S)\$(?!\d)/);
+            if (m) return { type: "mathInline", raw: m[0], text: m[1], display: false };
+          },
+          renderer(t) { return tex(t.text, t.display); },
+        },
+      ],
+    });
+  }
+  function md(text) {
+    const html = marked.parse(text || "");
+    const clean = DOMPurify.sanitize(html, { ADD_ATTR: ["target"], FORBID_TAGS: ["style", "form", "input", "button"] });
+    return clean;
+  }
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function fixLinks(root) {
+    root.querySelectorAll("a[href]").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  }
+
+  // ---------- Time ----------
+  function ago(timestamp) {
+    if (!timestamp) return "";
+    const ms = typeof timestamp === "number" ? timestamp : Date.parse(timestamp);
+    const s = Math.max(0, (Date.now() - ms) / 1000);
+    if (s < 60) return t("justNow");
+    if (s < 3600) return t("minutesAgo", { n: Math.floor(s / 60) });
+    if (s < 86400) return t("hoursAgo", { n: Math.floor(s / 3600) });
+    return t("daysAgo", { n: Math.floor(s / 86400) });
+  }
+  function clock(timestamp) {
+    if (!timestamp) return "";
+    const d = new Date(timestamp);
+    const today = new Date();
+    const hm = d.toLocaleTimeString(t("locale"), { hour: "2-digit", minute: "2-digit", hour12: false });
+    return d.toDateString() === today.toDateString() ? hm : `${d.toLocaleDateString(t("locale"), { month: "numeric", day: "numeric" })} ${hm}`;
+  }
+
+  // ---------- State ----------
+  const S = {
+    ws: null, rid: 0, waits: new Map(), agentOnline: false,
+    sessions: [], cur: null, sessionVia: new Map(),
+    ev: new Map(),        // Current session: seq -> event.
+    minSeq: null, more: false, loading: false,
+    foldedTurns: new Set(), foldedMsgs: new Set(), unfoldedMsgs: new Set(), openTools: new Set(),
+    drafts: {}, dom: new Map(), details: new Map(), diag: { conn: null, hist: null, histLen: 0, bytes: 0 },
+    items: new Map(),     // Browser messages not yet in the transcript: cid -> item.
+  };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+
+  // ---------- WebSocket ----------
+  function connect() {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}ws`);
+    S.ws = ws;
+    const t0 = performance.now();
+    // Retry a WebSocket handshake that stalls for ten seconds on mobile networks.
+    const guard = setTimeout(() => { if (ws.readyState === 0) { diag(t("connectTimeout")); drop(ws); } }, 10000);
+    ws.onopen = () => {
+      clearTimeout(guard);
+      S.diag.conn = Math.round(performance.now() - t0);
+      diag();
+      if (S.cur) { subscribe(); loadHistory(true); }
+    };
+    ws.onmessage = (e) => { S.diag.bytes += e.data.length; onMessage(JSON.parse(e.data)); };
+    ws.onclose = (e) => { clearTimeout(guard); closed(ws, e.code); };
+  }
+  // Handle a dropped connection immediately; a dead socket may never finish closing.
+  function drop(ws) {
+    ws.onclose = null;
+    try { ws.close(); } catch {}
+    closed(ws, 0);
+  }
+  function closed(ws, code) {
+    if (S.ws !== ws) return;
+    S.ws = null;
+    for (const [, w] of S.waits) w.reject(transientErr(t("disconnected")));
+    S.waits.clear();
+    setAgent(false);
+    if (code === 1008 || code === 4401) return checkAuth();
+    setTimeout(() => fetch(`${BASE}api/me`).then((r) => r.json()).then((j) => (j.authed ? connect() : checkAuth())).catch(() => setTimeout(connect, 3000)), 1500);
+  }
+  // Transport failures are transient so requests can be retried unchanged.
+  function transientErr(msg) { return Object.assign(new Error(msg), { transient: true }); }
+  function req(op, payload, ms) {
+    return new Promise((resolve, reject) => {
+      if (!S.ws || S.ws.readyState !== 1) return reject(transientErr(t("notConnected")));
+      const rid = ++S.rid;
+      const timer = ms && setTimeout(() => { if (S.waits.delete(rid)) { reject(transientErr(t("serverTimeout"))); probe(); } }, ms);
+      S.waits.set(rid, { resolve: (d) => { clearTimeout(timer); resolve(d); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+      S.ws.send(JSON.stringify(op === "ping" ? { t: "ping", rid } : { t: "req", op, rid, ...payload }));
+    });
+  }
+  // After screen lock, backgrounding, or network changes, a socket may appear open but be dead.
+  // Probe on return, network recovery, or timeout; reconnect after four seconds without a reply.
+  let probing = false;
+  async function probe() {
+    if (probing || !S.ws || S.ws.readyState !== 1) return;
+    probing = true;
+    const ws = S.ws;
+    try { await req("ping", {}, 4000); } catch { if (S.ws === ws) { diag(t("probeTimeout")); drop(ws); } } finally { probing = false; }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") probe(); });
+  window.addEventListener("online", probe);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) probe(); });
+  function subscribe() {
+    if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "sub", keys: S.cur ? [S.cur] : [] }));
+  }
+  function onMessage(m) {
+    if (m.t === "agent") setAgent(m.online);
+    else if (m.t === "sessions") {
+      S.sessions = m.list || [];
+      for (const session of S.sessions) S.sessionVia.set(session.key, session.via);
+      renderSessions(); renderHead();
+      if (S.agentOnline) flushLocal();
+    }
+    else if (m.t === "events") { if (m.key === S.cur) addEvents(m.events, "live"); }
+    else if (m.t === "pending") applyList(m.key, m.items);
+    else if (m.t === "reply") {
+      const w = S.waits.get(m.rid);
+      if (!w) return;
+      S.waits.delete(m.rid);
+      m.ok ? w.resolve(m.data) : w.reject(Object.assign(new Error(m.error || t("failed")), { transient: !!m.transient }));
+    }
+  }
+  function setAgent(on) {
+    const was = S.agentOnline;
+    S.agentOnline = on;
+    if (on && !was) flushLocal();   // Retry local messages when the agent comes online.
+    $("#agent-dot").classList.toggle("on", on);
+    $("#agent-dot").title = on ? t("agentOnline") : t("agentOffline");
+    $("#agent-banner").hidden = on;
+    renderHead();
+  }
+
+  // ---------- Sessions ----------
+  function lastActive(s) { return Math.max(s.statusAt || 0, s.lastTs ? Date.parse(s.lastTs) : 0); }
+  function shortCwd(c) { return (c || "").replace(/^(?:\/(?:home|Users)\/[^/]+|\/root)(?=\/|$)/, "~"); }
+  function sessTitle(s) { return s.title || s.name || shortCwd(s.cwd); }
+  function renderSessions() {
+    const ul = $("#sessions");
+    const list = [...S.sessions].sort((a, b) => lastActive(b) - lastActive(a));
+    ul.innerHTML = list.map((s) => `
+      <li class="sess${s.key === S.cur ? " active" : ""}" data-key="${esc(s.key)}">
+        <div class="sess-top"><span class="dot ${esc(s.status)}"></span><span class="sess-name">${esc(sessTitle(s))}</span>${s.bg ? `<span class="badge bg" title="${t("backgroundHint")}">${t("background")}</span>` : ""}<span class="badge">${esc(s.account)}</span></div>
+        <div class="sess-sub">${esc(shortCwd(s.cwd))} · ${esc(s.name || "")} · ${ago(lastActive(s))}</div>
+        ${s.lastPrompt ? `<div class="sess-last">${esc(s.lastPrompt)}</div>` : ""}
+      </li>`).join("") || `<li class="note" style="padding:16px">${S.agentOnline ? t("noSessions") : t("waitAgent")}</li>`;
+  }
+  $("#sessions").addEventListener("click", (e) => {
+    const li = e.target.closest(".sess");
+    if (li) select(li.dataset.key);
+  });
+  function curSess() { return S.sessions.find((s) => s.key === S.cur); }
+  // Retain confirmed tmux support during agent outages so local queuing still works.
+  function canSend(key = S.cur) {
+    const session = S.sessions.find((s) => s.key === key);
+    return session ? session.via === "tmux" : !S.agentOnline && S.sessionVia.get(key) === "tmux";
+  }
+  function renderHead() {
+    const s = curSess();
+    if (!S.cur) return;
+    // An offline agent clears the session list; remember the last confirmed sending capability.
+    const unknown = !s && !S.agentOnline;
+    if (s) S.lastName = sessTitle(s);
+    $("#conv-name").textContent = s ? sessTitle(s) : unknown ? (S.lastName || t("session")) : t("sessionEnded");
+    // Explain blocked exits in a dialog and hide the action for ended sessions.
+    const ex = $("#exit-sess"), why = s ? s.exitWhy : unknown ? t("exitOffline") : null;
+    ex.hidden = !s && !unknown;
+    ex.classList.toggle("off", !!why);
+    ex.dataset.why = why || "";
+    ex.title = why || t("exitHint");
+    $("#conv-meta").textContent = s ? t("sessionMeta", { background: s.bg ? t("background") + " · " : "", account: s.account, cwd: shortCwd(s.cwd), status: s.status === "busy" ? t("working") : t("idle"), pid: s.pid })
+      : unknown ? t("offlineQueue") : t("sessionStopped");
+    const via = $("#via"), writable = canSend();
+    if (!writable || !via.classList.contains("err")) {
+      if (!writable) via.classList.remove("err");
+      via.textContent = writable ? t("tmuxHint") : s || unknown ? t("viewOnly") : "";
+    }
+    for (const id of ["input", "attach", "send", "expand", "file-img", "file-any"]) $("#" + id).disabled = !writable;
+    if (!writable) { attachMenu(false); if ($("#composer").classList.contains("full")) setFull(false); }
+  }
+
+  function select(key, fromHash) {
+    if (S.cur !== null) S.drafts[S.cur] = $("#input").value;
+    S.cur = key; S.lastName = "";
+    S.ev = new Map(); S.minSeq = null; S.more = false; S.details = new Map(); S.dom = new Map();
+    S.foldedTurns = new Set(); S.foldedMsgs = new Set(); S.unfoldedMsgs = new Set(); S.openTools = new Set();
+    store.set("console.cur", key);
+    if (!fromHash) history.replaceState(null, "", `#s/${key}`);
+    drawer(false);
+    $("#composer").hidden = false;
+    $("#input").value = S.drafts[key] || "";
+    autosize();
+    S.atts = []; renderThumbs(); attachMenu(false);
+    setFull(false);
+    $("#via").classList.remove("err");
+    renderSessions(); renderHead();
+    $("#turns").innerHTML = ""; $("#empty").hidden = false; $("#empty").textContent = t("loading");
+    renderPending();
+    subscribe();
+    loadHistory(true);
+  }
+  // On narrow screens, swipe right in the middle 80% to open the drawer; reserve edges for browser gestures and ignore horizontal scrollers.
+  const NARROW_Q = "(max-width: 860px), (pointer: coarse) and (max-width: 1366px)"; // Keep this query aligned with the mobile breakpoint in app.css.
+  const narrow = () => window.matchMedia(NARROW_Q).matches;
+  function drawer(open) { $("#app").classList.toggle("drawer", open && narrow()); }
+  $("#menu").addEventListener("click", () => drawer(!$("#app").classList.contains("drawer")));
+  $("#backdrop").addEventListener("click", () => drawer(false));
+  let tx = null, ty = null, txScroll = false;
+  const inHScroll = (el) => {
+    for (; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+    }
+    return false;
+  };
+  document.addEventListener("touchstart", (e) => { const t = e.touches[0]; tx = t.clientX; ty = t.clientY; txScroll = inHScroll(e.target); }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (tx === null || !narrow()) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    const open = $("#app").classList.contains("drawer");
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) {
+      const w = window.innerWidth;
+      if (!open && dx > 0 && tx > 0.1 * w && tx < 0.9 * w && !txScroll) drawer(true);
+      else if (open && dx < 0) drawer(false);
+    }
+    tx = null;
+  }, { passive: true });
+
+  // ---------- History and live updates ----------
+  async function loadHistory(initial) {
+    if (!S.cur || S.loading) return;
+    if (!S.ws || S.ws.readyState !== 1) { if (initial) $("#empty").textContent = t("connecting"); return; } // The open handler retries the initial history request.
+    S.loading = true;
+    const key = S.cur;
+    const t0 = performance.now();
+    try {
+      const d = await req("history", { key, before: initial ? null : S.minSeq, turns: initial ? FIRST_TURNS : PAGE_TURNS });
+      if (key !== S.cur) return;
+      if (initial) { S.diag.hist = Math.round(performance.now() - t0); S.diag.histLen = JSON.stringify(d.events).length; diag(); }
+      S.more = d.more;
+      addEvents(d.events, initial ? "initial" : "older");
+      if (initial) applyList(key, d.pending || []);
+    } catch (e) {
+      if (key === S.cur) { $("#empty").hidden = false; $("#empty").textContent = t("historyError", { error: e.message }); }
+    } finally {
+      S.loading = false;
+    }
+  }
+  $("#more-btn").addEventListener("click", () => loadHistory(false));
+  // Fetch older turns automatically near the top.
+  new IntersectionObserver((es) => { if (es[0].isIntersecting && S.more && !S.loading) loadHistory(false); },
+    { root: $("#scroller"), rootMargin: "300px 0px 0px 0px" }).observe($("#more"));
+  // Show connection latency, initial history latency, and history size for diagnostics.
+  function diag(msg) {
+    const d = S.diag, kb = (n) => t("kilobytes", { n: Math.round(n / 1024) });
+    const parts = [];
+    if (d.conn !== null) parts.push(t("connectionDiag", { seconds: (d.conn / 1000).toFixed(1) }));
+    if (d.hist !== null) parts.push(t("historyDiag", { seconds: (d.hist / 1000).toFixed(1), size: kb(d.histLen) }));
+    $("#diag").textContent = msg || parts.join(" · ");
+  }
+
+  function addEvents(events, mode) {
+    if (!events || !events.length) { if (mode !== "live") render(mode); return; }
+    for (const e of events) {
+      S.ev.set(e.seq, e);
+      if (mode !== "live" && (S.minSeq === null || e.seq < S.minSeq)) S.minSeq = e.seq;
+    }
+    if (S.minSeq === null) S.minSeq = Math.min(...S.ev.keys());
+    render(mode);
+  }
+
+  // Group events into turns.
+  function buildTurns() {
+    const seqs = [...S.ev.keys()].sort((a, b) => a - b);
+    const turns = [];
+    let cur = null;
+    for (const q of seqs) {
+      const e = S.ev.get(q);
+      if (e.k === "prompt" || e.k === "peer") {
+        cur = { head: e, items: [], n: 1, last: e.seq };
+        turns.push(cur);
+        continue;
+      }
+      if (!cur) { cur = { head: null, items: [], n: 0, last: -1 }; turns.push(cur); }
+      cur.n++; cur.last = e.seq;
+      const last = cur.items[cur.items.length - 1];
+      if (e.k === "tool") {
+        if (last && last.k === "tools") last.list.push({ call: e, res: null });
+        else cur.items.push({ k: "tools", seq: e.seq, list: [{ call: e, res: null }] });
+      } else if (e.k === "result") {
+        for (let i = cur.items.length - 1; i >= 0; i--) {
+          const it = cur.items[i];
+          if (it.k !== "tools") continue;
+          const t = it.list.find((x) => x.call.id === e.id);
+          if (t) { t.res = e; break; }
+        }
+      } else {
+        cur.items.push(e);
+      }
+    }
+    return turns;
+  }
+
+  const FOLD_PX = 320;   // Fold tall message bodies by default.
+  function foldTop(id) { return `<button class="link fold fold-top" data-fold="${esc(id)}">${t("collapse")}</button>`; }
+  function foldBar(id) { return `<div class="fold-bar"><button class="fold-btn" data-fold="${esc(id)}"></button></div>`; }
+  function renderTurn(turn, idx) {
+    const tid = turn.head ? `t${turn.head.seq}` : `t0-${idx}`;
+    const tf = S.foldedTurns.has(tid);
+    let h = `<section class="turn" data-tid="${tid}">`;
+    if (turn.head) {
+      const e = turn.head;
+      const mid = `m${e.seq}`;
+      const cls = e.k === "prompt" ? "me" : "peer";
+      const who = e.k === "prompt" ? t("you") : t("fromPeer", { from: e.frm });
+      const body = e.k === "prompt" ? esc(e.text) : md(e.text);
+      h += `<div class="msg ${cls}" data-mid="${mid}"><div class="msg-head"><span class="who">${esc(who)}</span><span>${clock(e.ts)}</span>${foldTop(mid)}</div><div class="body${e.k === "prompt" ? "" : " md"}">${body}</div>${foldBar(mid)}</div>`;
+    }
+    if (!turn.items.length) return h + `</section>`;
+    const texts = turn.items.filter((x) => x.k === "text");
+    // A tool group has no timestamp of its own: use its first call's.
+    const itemTs = (x) => x.ts ?? (x.list && x.list[0] && x.list[0].call.ts);
+    const t0 = itemTs(turn.items[0]), t1 = itemTs(turn.items[turn.items.length - 1]);
+    h += `<div class="msg ai${tf ? " collapsed" : ""}"><div class="msg-head"><span class="who">${t("claude")}</span><span>${clock(t0)}${t1 && clock(t1) !== clock(t0) ? " – " + clock(t1) : ""}</span>`;
+    h += `<button class="link fold" data-turn="${tid}">${tf ? t("expandReply", { n: texts.length }) : t("collapse")}</button></div>`;
+    if (tf) {
+      const last = texts[texts.length - 1];
+      h += last ? `<div class="body peek">${esc(last.text.replace(/\s+/g, " ").slice(0, 140))}</div>` : "";
+      return h + `</div></section>`;
+    }
+    h += `<div class="reply">`;
+    for (const it of turn.items) {
+      if (it.k === "text") {
+        const mid = `m${it.seq}`;
+        h += `<div class="seg" data-mid="${mid}"><div class="seg-head">${foldTop(mid)}</div><div class="body md">${md(it.text)}</div>${foldBar(mid)}</div>`;
+      } else if (it.k === "tools") {
+        const gid = `g${it.seq}`;
+        const names = [...new Set(it.list.map((x) => x.call.name))].join(t("listSeparator"));
+        const errs = it.list.filter((x) => x.res && x.res.err).length;
+        h += `<details class="tools" data-gid="${gid}"${S.openTools.has(gid) ? " open" : ""}><summary>${t(it.list.length === 1 ? "toolCall" : "toolCalls", { n: it.list.length, names: esc(names) })}${errs ? t("toolErrors", { n: errs }) : ""}</summary>`;
+        for (const x of it.list) {
+          const c = x.call;
+          const tid2 = `x${c.seq}`;
+          h += `<details class="tool${x.res && x.res.err ? " err" : ""}" data-gid="${tid2}"${S.openTools.has(tid2) ? " open" : ""}><summary><span class="tname">${esc(c.name)}</span> ${esc(c.summary || "")}${x.res ? "" : " …"}</summary>`;
+          const ci = c.input ?? S.details.get(c.seq)?.input;
+          h += ci === undefined ? `<pre class="lazy" data-q="${c.seq}">${t("loading")}</pre>` : `<pre>${esc(ci)}</pre>`;
+          if (x.res) {
+            const rt = x.res.text ?? S.details.get(x.res.seq)?.text;
+            h += rt === undefined ? `<pre class="lazy" data-q="${x.res.seq}">${t("loading")}</pre>` : `<pre>${esc(rt || t("noOutput"))}</pre>`;
+          }
+          h += `</details>`;
+        }
+        h += `</details>`;
+      } else if (it.k === "task") {
+        h += `<p class="note task">${esc(it.text)}</p>`;
+      } else if (it.k === "notice") {
+        h += `<p class="note">${esc(it.text)}</p>`;
+      }
+    }
+    h += `</div><div class="fold-bar turn-bar"><button class="fold-btn" data-turn="${tid}">${t("collapseTurn")}</button></div></div></section>`;
+    return h;
+  }
+
+  // Measure bodies before folding; retain explicit choices and keep the latest segment open.
+  function applyFolds(root) {
+    const boxes = [...root.querySelectorAll("[data-mid]")];
+    const lastSeg = [...document.querySelectorAll("#turns .seg")].pop();
+    for (const box of boxes) {
+      // Keep the latest segment open even when newer content arrives.
+      if (box === lastSeg) S.unfoldedMsgs.add(box.dataset.mid);
+      const id = box.dataset.mid;
+      const body = box.querySelector(":scope > .body");
+      const long = body.scrollHeight > FOLD_PX;
+      box.classList.toggle("long", long);
+      const folded = long && (S.foldedMsgs.has(id) || (!S.unfoldedMsgs.has(id) && box !== lastSeg));
+      setFold(box, folded);
+    }
+  }
+  function setFold(box, folded) {
+    box.classList.toggle("folded", folded);
+    const b = box.querySelector(":scope > .fold-bar .fold-btn");
+    if (b) b.textContent = folded ? t("expandText") : t("collapseText");
+  }
+  function render(mode) {
+    const sc = $("#scroller");
+    const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120;
+    const prevH = sc.scrollHeight, prevTop = sc.scrollTop;
+    const turns = buildTurns();
+    // Only rebuild changed turns to keep frequent live tool updates responsive on phones.
+    const old = S.dom, next = new Map(), fresh = [];
+    turns.forEach((t, i) => {
+      const tid = t.head ? `t${t.head.seq}` : `t0-${i}`;
+      const sig = `${S.foldedTurns.has(tid)}|${t.n}|${t.last}`;
+      let node = old.get(tid);
+      if (!node || node.sig !== sig) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = renderTurn(t, i);
+        node = { el: tmp.firstElementChild, sig };
+        fresh.push(node.el);
+      }
+      next.set(tid, node);
+    });
+    $("#turns").replaceChildren(...[...next.values()].map((n) => n.el));
+    S.dom = next;
+    for (const el of fresh) { fixLinks(el); applyFolds(el); }
+    $("#empty").hidden = turns.length > 0 || !$("#pending").hidden;
+    if (!turns.length) $("#empty").textContent = t("emptySession");
+    $("#more").hidden = !S.more;
+    if (mode === "initial") sc.scrollTop = sc.scrollHeight;
+    else if (mode === "older") sc.scrollTop = prevTop + (sc.scrollHeight - prevH);
+    else if (mode === "live") {
+      if (nearBottom) sc.scrollTop = sc.scrollHeight;
+      else $("#new-pill").hidden = false;
+    }
+  }
+  $("#scroller").addEventListener("scroll", () => {
+    const sc = $("#scroller");
+    if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 120) $("#new-pill").hidden = true;
+  });
+  $("#new-pill").addEventListener("click", () => { const sc = $("#scroller"); sc.scrollTop = sc.scrollHeight; $("#new-pill").hidden = true; });
+
+  // Preserve message, turn, and tool folding choices during live updates.
+  $("#turns").addEventListener("click", (e) => {
+    const tb = e.target.closest("[data-turn]");
+    if (tb) {
+      const tid = tb.dataset.turn;
+      S.foldedTurns.has(tid) ? S.foldedTurns.delete(tid) : S.foldedTurns.add(tid);
+      render("keep");
+      const again = document.querySelector(`.turn[data-tid="${tid}"]`);
+      if (again && S.foldedTurns.has(tid)) keepInView(again);
+      return;
+    }
+    const f = e.target.closest("[data-fold]");
+    if (f) {
+      const box = f.closest("[data-mid]");
+      const id = box.dataset.mid;
+      const folding = !box.classList.contains("folded");
+      if (folding) { S.foldedMsgs.add(id); S.unfoldedMsgs.delete(id); } else { S.foldedMsgs.delete(id); S.unfoldedMsgs.add(id); }
+      setFold(box, folding);
+      if (folding) keepInView(box);
+    }
+  });
+  // Keep a collapsed message header in view.
+  function keepInView(el) {
+    const sc = $("#scroller");
+    const d = el.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    if (d < 0) sc.scrollTop += d - 8;
+  }
+  $("#turns").addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!d.dataset || !d.dataset.gid) return;
+    d.open ? S.openTools.add(d.dataset.gid) : S.openTools.delete(d.dataset.gid);
+    if (d.open && d.classList.contains("tool")) loadDetails(d);
+  }, true);
+  // Fetch tool inputs and results lazily when expanded.
+  async function loadDetails(d) {
+    const pres = [...d.querySelectorAll(":scope > pre.lazy")];
+    if (!pres.length) return;
+    const key = S.cur;
+    try {
+      const r = await req("detail", { key, seqs: pres.map((p) => Number(p.dataset.q)) });
+      if (key !== S.cur) return;
+      for (const e of r.events) S.details.set(e.seq, e);
+      for (const p of pres) {
+        const e = S.details.get(Number(p.dataset.q));
+        if (!e) continue;
+        p.textContent = (e.k === "tool" ? e.input : e.text) || t("noOutput");
+        p.classList.remove("lazy");
+      }
+    } catch (err) {
+      pres.forEach((p) => { p.textContent = t("detailError", { error: err.message }); });
+    }
+  }
+  $("#collapse-all").addEventListener("click", () => {
+    const tids = [...document.querySelectorAll(".turn")].filter((t) => t.querySelector("[data-turn]")).map((t) => t.dataset.tid);
+    const allFolded = tids.every((t) => S.foldedTurns.has(t));
+    S.foldedTurns = allFolded ? new Set() : new Set(tids);
+    $("#collapse-all").textContent = allFolded ? t("collapseAll") : t("expandAll");
+    render("keep");
+  });
+
+  // ---------- Images and attachments ----------
+  // The attachment menu offers images and arbitrary files; pasted and dropped images are compressed.
+  // Convert images over 2000 pixels or 1.5 MB to JPEG; retain small screenshots unchanged.
+  // Files selected through the file picker are uploaded unchanged, including images.
+  const IMG_MAX_EDGE = 2000, IMG_KEEP_BYTES = 1.5e6, ATT_MAX_COUNT = 10, FILE_MAX_BYTES = 25 * 1024 * 1024, ATT_MAX_TOTAL = 30 * 1024 * 1024;
+  S.atts = [];   // { kind: "image", name, url, data } | { kind: "file", name, size, data }
+  function readURL(f) {
+    return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error || new Error(t("readFileError"))); r.readAsDataURL(f); });
+  }
+  function loadImg(url) {
+    return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error(t("readImageError"))); i.src = url; });
+  }
+  async function prepImage(f) {
+    const url = await readURL(f);
+    const img = await loadImg(url);
+    const w = img.naturalWidth, h = img.naturalHeight;
+    let out = url;
+    if (f.size > IMG_KEEP_BYTES || Math.max(w, h) > IMG_MAX_EDGE || !/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
+      const k = Math.min(1, IMG_MAX_EDGE / Math.max(w, h));
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // Fill transparency before JPEG conversion.
+      g.drawImage(img, 0, 0, c.width, c.height);
+      out = c.toDataURL("image/jpeg", 0.85);
+    }
+    return { kind: "image", name: f.name || t("imageName"), url: out, data: out.slice(out.indexOf(",") + 1) };
+  }
+  async function prepFile(f) {
+    if (f.size > FILE_MAX_BYTES) throw new Error(t("fileTooLarge", { size: fmtSize(f.size) }));
+    const url = await readURL(f);
+    return { kind: "file", name: f.name || t("fileName"), size: f.size, data: url.slice(url.indexOf(",") + 1) };
+  }
+  const fmtSize = (n) => (n >= 1048576 ? t("megabytes", { n: (n / 1048576).toFixed(1) }) : t("kilobytes", { n: Math.max(1, Math.round(n / 1024)) }));
+  const attBytes = (list) => list.reduce((n, x) => n + x.data.length * 0.75, 0);
+  // The file picker bypasses compression; pasted and dropped files follow their MIME types.
+  async function addFiles(files, asFile) {
+    const list = [...(files || [])];
+    if (!list.length || !canSend()) return;
+    const key = S.cur;
+    const via = $("#via");
+    for (const f of list) {
+      if (S.atts.length >= ATT_MAX_COUNT) { via.classList.add("err"); via.textContent = t("attachmentCount", { n: ATT_MAX_COUNT }); break; }
+      try {
+        const x = !asFile && f.type.startsWith("image/") ? await prepImage(f) : await prepFile(f);
+        if (key !== S.cur || !canSend()) return;
+        if (attBytes(S.atts) + x.data.length * 0.75 > ATT_MAX_TOTAL) throw new Error(t("attachmentTotal"));
+        S.atts.push(x);
+      } catch (e) { via.classList.add("err"); via.textContent = t("fileError", { name: f.name, error: e.message }); }
+    }
+    renderThumbs();
+  }
+  function renderThumbs() {
+    const box = $("#thumbs");
+    box.hidden = !S.atts.length;
+    const ni = S.atts.filter((x) => x.kind === "image").length, nf = S.atts.length - ni;
+    box.innerHTML = S.atts.map((x, i) => x.kind === "image"
+      ? `<div class="thumb"><img src="${esc(x.url)}" alt="${esc(x.name)}"><button type="button" class="thumb-x" data-i="${i}" aria-label="${t("remove")}">×</button></div>`
+      : `<div class="thumb file" title="${esc(x.name)}"><span class="fname">${esc(x.name)}</span><span class="fsize">${fmtSize(x.size)}</span><button type="button" class="thumb-x" data-i="${i}" aria-label="${t("remove")}">×</button></div>`).join("")
+      + (S.atts.length ? `<span class="thumb-note">${[ni && t("imageCount", { n: ni }), nf && t("fileCount", { n: nf })].filter(Boolean).join(t("listSeparator"))} · ${fmtSize(attBytes(S.atts))}</span>` : "");
+  }
+  $("#thumbs").addEventListener("click", (e) => {
+    const b = e.target.closest(".thumb-x");
+    if (b) { S.atts.splice(Number(b.dataset.i), 1); renderThumbs(); }
+  });
+  // Native label activation opens file pickers reliably in Android browsers and WebViews.
+  function attachMenu(open) {
+    $("#attach-menu").hidden = !open;
+    $("#attach").setAttribute("aria-expanded", String(open));
+  }
+  $("#attach").addEventListener("click", () => attachMenu($("#attach-menu").hidden));
+  $("#attach-menu").addEventListener("click", () => setTimeout(() => attachMenu(false), 0));
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".attach-wrap")) attachMenu(false); });
+  $("#file-img").addEventListener("change", (e) => { addFiles(e.target.files, false); e.target.value = ""; });
+  $("#file-any").addEventListener("change", (e) => { addFiles(e.target.files, true); e.target.value = ""; });
+  $("#input").addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); addFiles(files, false); }
+  });
+  const comp = $("#composer");
+  comp.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); comp.classList.add("dragging"); } });
+  comp.addEventListener("dragleave", (e) => { if (!comp.contains(e.relatedTarget)) comp.classList.remove("dragging"); });
+  comp.addEventListener("drop", (e) => { e.preventDefault(); comp.classList.remove("dragging"); addFiles(e.dataTransfer.files, false); });
+
+  // ---------- Composer ----------
+  // Cap the mobile composer at five lines, then offer full-screen editing; desktop caps at 40% height.
+  const MAX_LINES = 5;
+  function autosize() {
+    const t = $("#input"), full = $("#composer").classList.contains("full");
+    const cs = getComputedStyle(t);
+    const lh = parseFloat(cs.lineHeight) || 24;
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const bd = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    t.style.height = "auto";
+    const lines = Math.round((t.scrollHeight - pad) / lh);
+    const showExpand = full || (narrow() && lines >= MAX_LINES);
+    $("#expand").hidden = !showExpand;   // Place the expand control above Send, outside the text area.
+    if (full) { t.style.height = ""; return; }
+    const max = narrow() ? lh * MAX_LINES + pad + bd : window.innerHeight * 0.4;
+    t.style.height = Math.min(t.scrollHeight + bd, max) + "px";
+  }
+  // Fit full-screen editing to the visual viewport so the keyboard cannot obscure Send.
+  function setFull(on) {
+    const c = $("#composer");
+    c.classList.toggle("full", on);
+    $("#expand").textContent = on ? t("collapse") : t("expandIcon");
+    $("#expand").title = $("#expand").ariaLabel = on ? t("exitFull") : t("fullscreenEditor");
+    fitFull();
+    autosize();
+    if (on) $("#input").focus();
+  }
+  function fitFull() {
+    const c = $("#composer"), vv = window.visualViewport;
+    const on = c.classList.contains("full") && vv;
+    c.style.top = on ? vv.offsetTop + "px" : "";
+    c.style.height = on ? vv.height + "px" : "";
+  }
+  window.visualViewport?.addEventListener("resize", fitFull);
+  window.visualViewport?.addEventListener("scroll", fitFull);
+  window.addEventListener("resize", autosize);
+  $("#expand").addEventListener("click", () => setFull(!$("#composer").classList.contains("full")));
+  $("#input").addEventListener("input", autosize);
+  $("#input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#composer").requestSubmit(); }
+    else if (e.key === "Escape" && $("#composer").classList.contains("full")) setFull(false);
+  });
+
+  // ---------- Pending messages ----------
+  // Show a pending bubble immediately until the message appears in the transcript.
+  // The agent holds messages for five seconds for recall before typing them through tmux.
+  // Busy sessions queue input inside Claude Code; the agent owns message state.
+  // Browser-generated message IDs deduplicate retries and recall requests that arrive before sends.
+  // Browser-only states: local, recalling, rejected, and lost after an agent restart.
+  const FINAL = new Set(["delivered", "recalled", "dismissed"]);
+  const newCid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  $("#composer").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("#input").value.trim();
+    if ((!text && !S.atts.length) || !S.cur || !canSend()) return;
+    const atts = S.atts.slice(), nimg = atts.filter((x) => x.kind === "image").length;
+    const it = { cid: newCid(), key: S.cur, text, atts, nimg, nfile: atts.length - nimg, state: "local", at: Date.now() };
+    S.items.set(it.cid, it);
+    $("#input").value = ""; S.drafts[S.cur] = ""; S.atts = []; renderThumbs(); attachMenu(false);
+    $("#via").classList.remove("err"); renderHead();
+    setFull(false);
+    renderPending();
+    const sc = $("#scroller"); sc.scrollTop = sc.scrollHeight;
+    submitItem(it);
+  });
+  async function submitItem(it) {
+    if (it.inflight || !canSend(it.key)) return;
+    it.inflight = true;
+    try {
+      const pick = (k) => (it.atts || []).filter((x) => x.kind === k).map(({ name, data }) => ({ name, data }));
+      const images = pick("image"), files = pick("file");
+      const bytes = [...images, ...files].reduce((n, x) => n + x.data.length, 0);
+      const d = await req("send", { key: it.key, cid: it.cid, text: it.text, images, files }, 12000 + bytes / 50);   // Allow attachment upload time at about 50 KB/s.
+      if (it.state === "local") upsert(it.key, d.item);
+    } catch (e) {
+      if (it.state !== "local") return;
+      if (e.transient) it.note = e.message;
+      else { it.state = "rejected"; it.error = e.message; }
+    } finally {
+      it.inflight = false;
+      renderPending();
+    }
+  }
+  function flushLocal() {
+    for (const it of S.items.values()) {
+      if (it.state === "local") submitItem(it);
+      else if (it.state === "recalling" && !it.recalling) recallItem(it);
+    }
+  }
+  function upsert(key, a) {
+    if (!a) return;
+    let it = S.items.get(a.cid);
+    if (FINAL.has(a.state)) { S.items.delete(a.cid); return; }
+    if (!it) { it = { cid: a.cid, key }; S.items.set(a.cid, it); }
+    if (it.state === "recalling" && a.state === "hold") return;   // Wait for the in-flight recall result.
+    Object.assign(it, { state: a.state, text: a.text ?? it.text, nimg: a.nimg ?? it.nimg, nfile: a.nfile ?? it.nfile, via: a.via, error: a.error, at: a.at ?? it.at, note: "" });
+    if (a.state === "hold") it.deadline = Date.now() + (a.left || 0);
+  }
+  // Reconcile the complete pending list, including recently finished items.
+  function applyList(key, items) {
+    const seen = new Set();
+    for (const a of items || []) { seen.add(a.cid); upsert(key, a); }
+    for (const it of [...S.items.values()]) {
+      if (it.key !== key || seen.has(it.cid) || ["local", "recalling", "rejected", "lost"].includes(it.state)) continue;
+      if (it.state === "hold") { it.state = "lost"; it.error = t("lostHeld"); }
+      else if (it.state === "sending") { it.state = "lost"; it.error = t("lostSending"); }
+      else S.items.delete(it.cid);   // Treat forgotten sent items as delivered.
+    }
+    if (key === S.cur) renderPending();
+  }
+  function renderPending() {
+    const list = [...S.items.values()].filter((x) => x.key === S.cur).sort((a, b) => a.at - b.at);
+    const box = $("#pending");
+    box.innerHTML = list.map(pendingHTML).join("");
+    box.hidden = !list.length;
+    if (list.length) $("#empty").hidden = true;
+    tick();
+  }
+  function pendingHTML(it) {
+    const s = curSess(), busy = s && s.status === "busy";
+    const B = (act, label, main) => `<button type="button" class="pbtn${main ? " main" : ""}"${["flush", "retry", "resend"].includes(act) && !canSend() ? " disabled" : ""} data-act="${act}">${label}</button>`;
+
+    let st = "", btns = "";
+    switch (it.state) {
+      case "local": st = it.note ? t("localRetry", { error: esc(it.note) }) : t("submitting"); btns = B("recall", t("recall"), 1); break;
+      case "recalling": st = t("recalling"); break;
+      case "hold": st = `<span data-left="${esc(it.cid)}"></span>`; btns = B("recall", t("recall"), 1) + B("flush", t("flush")); break;
+      case "sending": st = t("sending"); break;
+      case "sent": st = busy ? t("sentBusy") : t("sentWaiting"); btns = B("dismiss", t("dismiss")); break;
+      case "queued": st = busy ? t("queuedBusy") : t("queuedReady"); btns = B("dismiss", t("dismiss")); break;
+      case "failed": st = t("sendError", { error: esc(it.error || "") }); btns = B("retry", t("retry"), 1) + B("restore", t("restore")); break;
+      case "rejected": st = t("sendError", { error: esc(it.error || "") }); btns = B("restore", t("restore"), 1) + B("forget", t("forget")); break;
+      case "lost": st = esc(it.error || ""); btns = B("resend", t("resend"), 1) + B("restore", t("restore")) + B("forget", t("forget")); break;
+    }
+    if (it.note2) st += `<span class="perr">${esc(it.note2)}</span>`;
+    const bad = ["failed", "rejected", "lost"].includes(it.state);
+    const who = t("you");
+    // Pending messages are always the owner's own input.
+    return `<div class="msg me pend${bad ? " bad" : ""}" data-cid="${esc(it.cid)}"><div class="msg-head"><span class="who">${who}</span><span>${clock(it.at)}</span><span class="ptag">${bad ? t("notSent") : t("pending")}</span></div>`
+      + `<div class="body">${esc(it.text || "")}${it.nimg || it.nfile ? `<div class="pimg">${t("attached")} ${[it.nimg && t("imageCount", { n: it.nimg }), it.nfile && t("fileCount", { n: it.nfile })].filter(Boolean).join(t("listSeparator"))}</div>` : ""}</div>`
+      + `<div class="pbar"><span class="pst">${st}</span>${btns ? `<span class="pbtns">${btns}</span>` : ""}</div></div>`;
+  }
+  // Update countdown text without rebuilding buttons during pointer interaction.
+  function tick() {
+    for (const el of document.querySelectorAll("#pending [data-left]")) {
+      const it = S.items.get(el.dataset.left);
+      const left = it ? Math.ceil((it.deadline - Date.now()) / 1000) : 0;
+      el.textContent = left > 0 ? t("holdCountdown", { n: left }) : t("sendingNow");
+    }
+  }
+  setInterval(tick, 500);
+  $("#pending").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const it = S.items.get(b.closest("[data-cid]").dataset.cid);
+    if (!it) return;
+    const act = b.dataset.act;
+    if (["flush", "retry", "resend"].includes(act) && !canSend()) return;
+    it.note2 = "";
+    if (act === "recall") return recallItem(it);
+    if (act === "forget") { S.items.delete(it.cid); return renderPending(); }
+    if (act === "restore") {
+      if (it.state === "failed") req("dismiss", { key: it.key, cid: it.cid }, 10000).catch(() => {});
+      S.items.delete(it.cid); putBack(it); return renderPending();
+    }
+    if (act === "resend") {   // Use a fresh ID when the agent no longer remembers the original message.
+      S.items.delete(it.cid);
+      Object.assign(it, { cid: newCid(), state: "local", note: "", error: "", at: Date.now() });
+      S.items.set(it.cid, it); renderPending();
+      return submitItem(it);
+    }
+    b.disabled = true;
+    try { await req(act, { key: it.key, cid: it.cid }, 10000); }    // Flush, retry, and dismiss results arrive in pending-list updates.
+    catch (err) { it.note2 = t("actionError", { action: b.textContent, error: err.message }); renderPending(); }
+  });
+  // Restore text only after the agent confirms that the held message was recalled.
+  async function recallItem(it) {
+    it.state = "recalling"; it.recalling = true; renderPending();
+    try {
+      await req("recall", { key: it.key, cid: it.cid }, 10000);
+      S.items.delete(it.cid);
+      putBack(it);
+    } catch (e) {
+      if (e.transient) it.note2 = t("recallRetry", { error: e.message });
+      else {
+        it.note2 = t("recallError", { error: e.message });
+        if (it.state === "recalling") it.state = "sent";   // The agent already sent it; subsequent list updates provide the exact state.
+      }
+    } finally {
+      it.recalling = false;
+      renderPending();
+    }
+  }
+  function putBack(it) {
+    if (it.key !== S.cur) { S.drafts[it.key] = [S.drafts[it.key], it.text].filter(Boolean).join("\n\n"); return; }
+    const t = $("#input");
+    t.value = [t.value.trim(), it.text].filter(Boolean).join("\n\n");
+    if (it.atts && it.atts.length) { S.atts = [...S.atts, ...it.atts].slice(0, ATT_MAX_COUNT); renderThumbs(); }
+    autosize();
+  }
+
+  // ---------- Start and exit sessions ----------
+  // Start background Claude Code sessions in a separate tmux server.
+  const dlg = $("#new-dlg");
+  let nsDirs = [], nsHome = "";
+  const tilde = (p) => (nsHome && (p === nsHome || p.startsWith(nsHome + "/")) ? "~" + p.slice(nsHome.length) : p);
+  function renderDirs() {
+    const q = $("#ns-cwd").value.trim().toLowerCase();
+    const list = nsDirs.filter((d) => !q || tilde(d).toLowerCase().includes(q.replace(/^~\/?/, ""))).slice(0, 30);
+    $("#ns-dirs").innerHTML = list.map((d) => `<button type="button" data-d="${esc(tilde(d))}" title="${esc(d)}">${esc(tilde(d))}</button>`).join("");
+  }
+  $("#new-sess").addEventListener("click", async () => {
+    $("#ns-err").textContent = "";
+    $("#ns-go").disabled = false; $("#ns-go").textContent = t("start");
+    dlg.showModal();
+    try {
+      const d = await req("dirs", {});
+      nsDirs = d.dirs || []; nsHome = d.home || "";
+      const sel = $("#ns-account"), last = store.get("console.newAccount");
+      sel.innerHTML = (d.accounts || []).map((a) => `<option${a === last ? " selected" : ""}>${esc(a)}</option>`).join("");
+      if (!$("#ns-cwd").value) $("#ns-cwd").value = store.get("console.newCwd") || "";
+      renderDirs();
+    } catch (e) { $("#ns-err").textContent = t("dirsError", { error: e.message }); }
+  });
+  $("#ns-cwd").addEventListener("input", renderDirs);
+  $("#ns-dirs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-d]");
+    if (b) { $("#ns-cwd").value = b.dataset.d; renderDirs(); }
+  });
+  $("#ns-cancel").addEventListener("click", () => dlg.close());
+  $("#new-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const account = $("#ns-account").value, cwd = $("#ns-cwd").value.trim(), text = $("#ns-text").value.trim();
+    if (!account || !cwd) return;
+    const go = $("#ns-go");
+    go.disabled = true; go.textContent = t("starting");
+    $("#ns-err").textContent = "";
+    try {
+      const d = await req("spawn", { account, cwd, text });
+      store.set("console.newAccount", account); store.set("console.newCwd", cwd);
+      $("#ns-text").value = "";
+      dlg.close();
+      select(d.key);
+    } catch (err) {
+      $("#ns-err").textContent = t("spawnError", { error: err.message });
+    } finally {
+      go.disabled = false; go.textContent = t("start");
+    }
+  });
+  // Confirm session exits in a dialog to prevent accidental shutdown.
+  // The agent confirms success only after the process exits, closing background tmux sessions too.
+  const exDlg = $("#exit-dlg");
+  let exKey = null;
+  $("#exit-sess").addEventListener("click", () => {
+    const s = curSess(), b = $("#exit-sess");
+    $("#ex-err").textContent = "";
+    const go = $("#ex-go");
+    if (!s || b.dataset.why) {
+      exKey = null;
+      $("#ex-title").textContent = t("cannotExit");
+      $("#ex-body").textContent = b.dataset.why || t("alreadyEnded");
+      go.hidden = true; $("#ex-cancel").textContent = t("gotIt");
+    } else {
+      exKey = s.key;
+      $("#ex-title").textContent = t("exitTitle", { title: sessTitle(s) });
+      $("#ex-body").textContent = t("exitDetails", { account: s.account, cwd: shortCwd(s.cwd), pid: s.pid })
+        + (s.status === "busy" ? t("exitBusy") : "") + t("exitNote");
+      go.hidden = false; go.disabled = false; go.textContent = t("exit"); $("#ex-cancel").textContent = t("cancel");
+    }
+    exDlg.showModal();
+    $("#ex-cancel").focus();   // Focus Cancel to prevent accidental exit on Enter.
+  });
+  $("#ex-cancel").addEventListener("click", () => exDlg.close());
+  $("#exit-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!exKey) return exDlg.close();
+    const go = $("#ex-go");
+    go.disabled = true; go.textContent = t("exiting");
+    try {
+      await req("kill", { key: exKey }, 25000);
+      exDlg.close();
+      if (exKey === S.cur) { const v = $("#via"); v.classList.remove("err"); v.textContent = t("exited"); }
+    } catch (err) {
+      $("#ex-err").textContent = t("exitError", { error: err.message });
+      go.disabled = false; go.textContent = t("tryAgain");
+    }
+  });
+
+  // ---------- Authentication ----------
+  async function checkAuth() {
+    let j = { authed: false };
+    try { j = await (await fetch(`${BASE}api/me`, { cache: "no-store" })).json(); } catch {}
+    $("#login").hidden = j.authed;
+    $("#app").hidden = !j.authed;
+    if (j.authed) start();
+    else $("#pw").focus();
+  }
+  $("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#login-err").textContent = "";
+    try {
+      const password = btoa(Array.from(new TextEncoder().encode($("#pw").value), (byte) => String.fromCharCode(byte)).join(""));
+      const r = await fetch(`${BASE}api/login`, { method: "GET", headers: { "X-Console-Password": password }, cache: "no-store" });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok) { $("#login-err").textContent = j.error || t("loginFailed"); return; }
+      $("#pw").value = "";
+      checkAuth();
+    } catch (err) { $("#login-err").textContent = err.message || t("loginFailed"); }
+  });
+  $("#logout").addEventListener("click", async () => {
+    await fetch(`${BASE}api/logout`, { method: "GET", headers: { "X-Console-Logout": "1" }, cache: "no-store" });
+    location.reload();
+  });
+
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    setupMarked();
+    connect();
+    const m = location.hash.match(/^#s\/(\d+)/);
+    const key = m ? m[1] : (!narrow() ? store.get("console.cur") : null);
+    if (key) select(key, !!m);   // Start with the drawer closed on phones.
+    setInterval(renderSessions, 60000); // Refresh relative timestamps without making requests.
+  }
+  window.addEventListener("hashchange", () => {
+    const m = location.hash.match(/^#s\/(\d+)/);
+    if (m && m[1] !== S.cur) select(m[1], true);
+  });
+  window.addEventListener("DOMContentLoaded", () => { localize(); checkAuth(); });
+})();
