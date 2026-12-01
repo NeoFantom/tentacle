@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.13.0",
       "en": [
         "Tap the ball at the top to turn the screen over between this phone and your computer's console: a 3D flip that lands on the live screen on the other side.",
         "Both sides now share the same top bar, and while the console is still loading or unreachable its side shows a placeholder instead of a blank page.",
