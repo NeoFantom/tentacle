@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.12.0",
       "en": [
         "The phone screen and the Console are now two faces of one card: switching between them flips the screen over to the live view on the other side.",
         "The Console has a new orange-yellow look that matches the app's style, so the computer and this phone look like siblings."
