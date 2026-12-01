@@ -15,4 +15,10 @@ class DeviceEnvironmentTest {
             TimeZone.setDefault(original)
         }
     }
+
+    @Test fun `device name does not repeat manufacturer already in model`() {
+        assertEquals("Example Phone 2", DeviceEnvironment.deviceName("Example", "Example Phone 2"))
+        assertEquals("Example Phone 2", DeviceEnvironment.deviceName("example", "Example Phone 2"))
+        assertEquals("Example Phone 2", DeviceEnvironment.deviceName("Example", "Phone 2"))
+    }
 }

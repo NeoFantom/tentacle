@@ -87,6 +87,7 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    ```toml
    [console.agent]
    relay_url = "https://example.com/console/"   # the same address the phone opens
+   display_name = ""                            # name shown in the console; empty = host name
    token = "…"                                  # or token_file / token_env
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
    claude_dir_labels = { "~/.claude" = "main" } # optional names in the session list
@@ -125,6 +126,40 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    address (for example `https://example.com/console/`, or
    `http://100.64.0.1:9876/` over Tailscale), Save, then open **Console** on the
    main screen and log in with the password. The login is remembered.
+
+## Two machines, one phone
+
+The console is a window onto **the computer**: its drawer header shows a monitor
+glyph and the computer's name (`display_name` in `[console.agent]`, default the
+host name), and it keeps its own warm "desktop app" look. Tentacle's native
+screens are **this phone**: titled "This phone" with the device model, in the
+app's Material style. Moving from the console to the phone screens slides them
+up from the bottom (picking up the phone); going back slides them down.
+
+Inside the app:
+
+- **The console is home.** With a console address set, launching Tentacle opens
+  the console; Back at the bottom of the console leaves the app. Notification
+  taps, update and request flows still open their native screens.
+- **Back closes the page's layers first**: full-screen editor, dialogs, the
+  attach menu, then the session drawer, and only then leaves. This uses
+  ordinary browser history entries, so Back works the same in a phone browser.
+- **"This phone"** at the bottom of the session drawer shows the phone side —
+  service running or stopped, which ways in are up, new alerts from the
+  computer, an available update — and opens the phone screens. A dot on
+  "☰ Select session" means something there needs you.
+- **Attention pill**: when the phone side needs you (an alert from
+  `tentacle notify`, the phone service stopped or without a way in, an update),
+  a dark pill appears at the top center and takes you straight to the alert
+  inbox, the status screen or the update; untouched, it shrinks to a dot after a
+  few seconds.
+
+These in-app parts come from a small read-only bridge the app adds to the page
+(`window.TentaclePhone`: `status()` returns the phone status as JSON, `open()`
+opens one of three native screens). The app answers only while the page is the
+configured console origin and not a display page under `pages/`; it exposes no
+files, tokens or settings. In an ordinary browser there is no bridge and
+nothing of this appears.
 
 ## Sending messages: run Claude Code inside tmux
 
@@ -259,7 +294,8 @@ viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
 `window`), `kill`. The relay assigns an id,
 forwards to the agent, and routes the agent's `reply` back (or a `transient`
 error when the agent is offline or does not answer). Agent → relay:
-`sessions` (the full list, broadcast), `events`, `pending` and `agents`
+`hello` (`name`, the computer's display name; relayed in the page's `agent`
+status), `sessions` (the full list, broadcast), `events`, `pending` and `agents`
 (sub-agent list with the computer's `now`; only to pages viewing that session). HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an

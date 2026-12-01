@@ -82,6 +82,23 @@
       "expandReply": "Expand ({n} reply segments)",
       "listSeparator": ", ",
       "toolCall": "1 tool call: {names}",
+      "thisComputer": "This computer",
+      "thisPhone": "This phone",
+      "phoneRunning": "Running",
+      "phoneStopped": "Stopped",
+      "phoneNoPath": "no way in",
+      "pathLan": "LAN",
+      "pathTailnet": "Tailscale",
+      "pathTunnel": "own server",
+      "phoneAlerts": "{n} new alerts",
+      "phoneAlertsOne": "1 new alert",
+      "phoneUpdate": "{v} available",
+      "pillStopped": "The phone's service has stopped ›",
+      "pillOffline": "The phone has no way in for the computer ›",
+      "pillAlerts": "{n} alerts from the computer ›",
+      "pillAlertsOne": "1 alert from the computer ›",
+      "pillUpdate": "Tentacle {v} is available ›",
+      "phoneAttention": "Something on this phone needs you",
       "agentsRunning": "{n} sub-agents running",
       "agentsRunningOne": "1 sub-agent running",
       "agentsNone": "No sub-agents running",
@@ -237,6 +254,23 @@
       "expandReply": "展开（{n} 段回复）",
       "listSeparator": "、",
       "toolCall": "1 个工具调用：{names}",
+      "thisComputer": "这台电脑",
+      "thisPhone": "这台手机",
+      "phoneRunning": "运行中",
+      "phoneStopped": "已停止",
+      "phoneNoPath": "没有可用连接",
+      "pathLan": "局域网",
+      "pathTailnet": "Tailscale",
+      "pathTunnel": "自有服务器",
+      "phoneAlerts": "{n} 条新提醒",
+      "phoneAlertsOne": "1 条新提醒",
+      "phoneUpdate": "{v} 可更新",
+      "pillStopped": "手机服务停了 ›",
+      "pillOffline": "手机这边没有可用连接 ›",
+      "pillAlerts": "电脑发来 {n} 条提醒 ›",
+      "pillAlertsOne": "电脑发来 1 条提醒 ›",
+      "pillUpdate": "Tentacle {v} 可更新 ›",
+      "phoneAttention": "这台手机有事需要你看一下",
       "agentsRunning": "{n} 个子代理在跑",
       "agentsRunningOne": "1 个子代理在跑",
       "agentsNone": "没有子代理在跑",
@@ -473,7 +507,7 @@
     if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "sub", keys: S.cur ? [S.cur] : [] }));
   }
   function onMessage(m) {
-    if (m.t === "agent") setAgent(m.online);
+    if (m.t === "agent") { setAgent(m.online); setComputer(m.name); }
     else if (m.t === "sessions") {
       S.sessions = m.list || [];
       for (const session of S.sessions) S.sessionVia.set(session.key, session.via);
@@ -555,8 +589,8 @@
     S.agents = []; S.agentsOpen = false; renderAgents();
     S.foldedTurns = new Set(); S.foldedMsgs = new Set(); S.unfoldedMsgs = new Set(); S.openTools = new Set();
     store.set("console.cur", key);
-    if (!fromHash) history.replaceState(null, "", `#s/${key}`);
     drawer(false);
+    if (!fromHash) afterHistory(() => history.replaceState(history.state, "", `#s/${key}`));
     $("#composer").hidden = false;
     $("#input").value = S.drafts[key] || "";
     autosize();
@@ -572,7 +606,12 @@
   // On narrow screens, swipe right in the middle 80% to open the drawer; reserve edges for browser gestures and ignore horizontal scrollers.
   const NARROW_Q = "(max-width: 860px), (pointer: coarse) and (max-width: 1366px)"; // Keep this query aligned with the mobile breakpoint in app.css.
   const narrow = () => window.matchMedia(NARROW_Q).matches;
-  function drawer(open) { $("#app").classList.toggle("drawer", open && narrow()); }
+  function drawer(open, viaHistory) {
+    const on = !!open && narrow();
+    $("#app").classList.toggle("drawer", on);
+    if (on) layerOpen("drawer", () => drawer(false, true));
+    else if (!viaHistory) layerShut("drawer");
+  }
   $("#menu").addEventListener("click", () => drawer(!$("#app").classList.contains("drawer")));
   $("#backdrop").addEventListener("click", () => drawer(false));
   let tx = null, ty = null, txScroll = false;
@@ -915,9 +954,12 @@
     if (b) { S.atts.splice(Number(b.dataset.i), 1); renderThumbs(); }
   });
   // Native label activation opens file pickers reliably in Android browsers and WebViews.
-  function attachMenu(open) {
+  function attachMenu(open, viaHistory) {
+    const was = !$("#attach-menu").hidden;
     $("#attach-menu").hidden = !open;
     $("#attach").setAttribute("aria-expanded", String(open));
+    if (open && !was) layerOpen("attach", () => attachMenu(false, true));
+    else if (!open && !viaHistory) layerShut("attach");
   }
   $("#attach").addEventListener("click", () => attachMenu($("#attach-menu").hidden));
   $("#attach-menu").addEventListener("click", () => setTimeout(() => attachMenu(false), 0));
@@ -951,9 +993,11 @@
     t.style.height = Math.min(t.scrollHeight + bd, max) + "px";
   }
   // Fit full-screen editing to the visual viewport so the keyboard cannot obscure Send.
-  function setFull(on) {
+  function setFull(on, viaHistory) {
     const c = $("#composer");
     c.classList.toggle("full", on);
+    if (on) layerOpen("full", () => setFull(false, true));
+    else if (!viaHistory) layerShut("full");
     $("#expand").textContent = on ? t("collapse") : t("expandIcon");
     $("#expand").title = $("#expand").ariaLabel = on ? t("exitFull") : t("fullscreenEditor");
     fitFull();
@@ -1147,7 +1191,7 @@
   $("#new-sess").addEventListener("click", async () => {
     $("#ns-err").textContent = "";
     $("#ns-go").disabled = false; $("#ns-go").textContent = t("start");
-    dlg.showModal();
+    dlg.showModal(); layerOpen("new-dlg", () => closeDlg(dlg));
     try {
       const d = await req("dirs", {});
       nsDirs = d.dirs || []; nsHome = d.home || "";
@@ -1169,7 +1213,7 @@
     const b = e.target.closest("button[data-d]");
     if (b) { $("#ns-cwd").value = b.dataset.d; renderDirs(); }
   });
-  $("#ns-cancel").addEventListener("click", () => dlg.close());
+  $("#ns-cancel").addEventListener("click", () => closeDlg(dlg));
   $("#new-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const account = $("#ns-account").value, cwd = $("#ns-cwd").value.trim(), text = $("#ns-text").value.trim();
@@ -1182,7 +1226,7 @@
       const d = await req("spawn", { account, cwd, text, mode });
       store.set("console.newAccount", account); store.set("console.newCwd", cwd); store.set("console.newMode", mode);
       $("#ns-text").value = "";
-      dlg.close();
+      closeDlg(dlg);
       select(d.key);
     } catch (err) {
       $("#ns-err").textContent = t("spawnError", { error: err.message });
@@ -1210,24 +1254,121 @@
         + (s.status === "busy" ? t("exitBusy") : "") + t("exitNote");
       go.hidden = false; go.disabled = false; go.textContent = t("exit"); $("#ex-cancel").textContent = t("cancel");
     }
-    exDlg.showModal();
+    exDlg.showModal(); layerOpen("exit-dlg", () => closeDlg(exDlg));
     $("#ex-cancel").focus();   // Focus Cancel to prevent accidental exit on Enter.
   });
-  $("#ex-cancel").addEventListener("click", () => exDlg.close());
+  $("#ex-cancel").addEventListener("click", () => closeDlg(exDlg));
   $("#exit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!exKey) return exDlg.close();
+    if (!exKey) return closeDlg(exDlg);
     const go = $("#ex-go");
     go.disabled = true; go.textContent = t("exiting");
     try {
       await req("kill", { key: exKey }, 25000);
-      exDlg.close();
+      closeDlg(exDlg);
       if (exKey === S.cur) { const v = $("#via"); v.classList.remove("err"); v.textContent = t("exited"); }
     } catch (err) {
       $("#ex-err").textContent = t("exitError", { error: err.message });
       go.disabled = false; go.textContent = t("tryAgain");
     }
   });
+
+  // ---------- Back button: one history entry per open layer ----------
+  // Opening the drawer, a dialog, the attach menu or the full-screen editor pushes a history entry, so the
+  // browser's (or the phone's) Back closes the top layer first and only leaves the page at the bottom.
+  // A layer closed from the page itself drops its entry with history.go(-n); that popstate is skipped.
+  const L = { stack: [], skip: 0, after: [] };
+  function layerOpen(name, close) {
+    if (L.stack.some((l) => l.name === name)) return;
+    L.stack.push({ name, close });
+    history.pushState({ layer: name, n: L.stack.length }, "");
+  }
+  function layerShut(name) {
+    const i = L.stack.findIndex((l) => l.name === name);
+    if (i < 0) return;
+    const gone = L.stack.splice(i);
+    for (const l of gone.slice(1).reverse()) l.close();   // layers opened on top of it close too
+    L.skip++;
+    history.go(-gone.length);
+  }
+  // Close a dialog from the page: drop its history entry first, so later replaceState calls hit the right entry.
+  function closeDlg(d) { layerShut(d.id); if (d.open) d.close(); }
+  function afterHistory(fn) { if (L.skip > 0) L.after.push(fn); else fn(); }
+  window.addEventListener("popstate", () => {
+    if (L.skip > 0) {
+      L.skip--;
+      if (!L.skip) { const fns = L.after.splice(0); fns.forEach((f) => f()); }
+      return;
+    }
+    const top = L.stack.pop();
+    if (top) top.close();
+  });
+  for (const id of ["new-dlg", "exit-dlg"]) $("#" + id).addEventListener("close", () => layerShut(id));
+
+  // ---------- Which computer this is ----------
+  function setComputer(name) {
+    if (typeof name !== "string" || !name.trim()) return;
+    S.computer = name.trim();
+    $("#computer-name").textContent = S.computer;
+    document.title = `${S.computer} · ${t("pageTitle")}`;
+  }
+
+  // ---------- This phone (only inside the Tentacle app) ----------
+  // The app injects a read-only bridge: status() returns the phone side's state as JSON and
+  // open(target) opens a native screen ("phone", "alerts", "update"). Ordinary browsers have no bridge.
+  const phone = window.TentaclePhone && typeof window.TentaclePhone.status === "function" ? window.TentaclePhone : null;
+  const P = { sig: "", shrinkTimer: null, status: null };
+  function phoneStatus() {
+    try { const s = JSON.parse(phone.status()); return s && s.allowed !== false && s.v ? s : null; } catch { return null; }
+  }
+  function phoneOpen(target) { try { phone.open(target); } catch {} }
+  function attentionText(a) {
+    if (a.kind === "stopped") return [t("pillStopped"), "phone"];
+    if (a.kind === "offline") return [t("pillOffline"), "phone"];
+    if (a.kind === "alerts") return [a.count === 1 ? t("pillAlertsOne") : t("pillAlerts", { n: a.count }), "alerts"];
+    if (a.kind === "update") return [t("pillUpdate", { v: a.version }), "update"];
+    return null;
+  }
+  function renderPhone() {
+    if (!phone) return;
+    const s = phoneStatus();
+    P.status = s;
+    const card = $("#phone-card"), pill = $("#phone-pill");
+    card.hidden = !s;
+    if (!s) { pill.hidden = true; $("#menu-dot").hidden = true; return; }
+    $("#phone-device").textContent = s.device || "";
+    const names = { lan: t("pathLan"), tailnet: t("pathTailnet"), tunnel: t("pathTunnel") };
+    const parts = [s.running ? t("phoneRunning") : t("phoneStopped")];
+    if (s.running) parts.push((s.paths || []).map((x) => names[x] || x).join(" + ") || t("phoneNoPath"));
+    if (s.alerts > 0) parts.push(s.alerts === 1 ? t("phoneAlertsOne") : t("phoneAlerts", { n: s.alerts }));
+    if (s.update) parts.push(t("phoneUpdate", { v: s.update }));
+    $("#phone-line").textContent = parts.join(" · ");
+    const att = (s.attention || []).map((a) => [a, attentionText(a)]).filter((x) => x[1]);
+    card.classList.toggle("attn", att.length > 0);
+    $("#menu-dot").hidden = !att.length;
+    $("#menu").title = att.length ? t("phoneAttention") : "";
+    if (!att.length) { pill.hidden = true; P.sig = ""; return; }
+    const [a, [text, target]] = att[0];
+    const sig = JSON.stringify(att.map((x) => x[0]));
+    pill.textContent = text;
+    pill.dataset.target = target;
+    pill.setAttribute("aria-label", text);
+    if (sig !== P.sig) {          // something new: show the full pill again, then shrink it to a dot
+      P.sig = sig;
+      pill.hidden = false;
+      pill.classList.remove("small");
+      clearTimeout(P.shrinkTimer);
+      P.shrinkTimer = setTimeout(() => pill.classList.add("small"), 6000);
+    }
+  }
+  if (phone) {
+    document.documentElement.classList.add("in-app");
+    $("#phone-card").addEventListener("click", () => { drawer(false); phoneOpen("phone"); });
+    $("#phone-pill").addEventListener("click", (e) => phoneOpen(e.currentTarget.dataset.target || "phone"));
+    window.addEventListener("tentaclephonechange", renderPhone);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") renderPhone(); });
+    setInterval(renderPhone, 5000);
+  }
 
   // ---------- Sub-agent panel ----------
   // One line by default ("3 sub-agents running"); expanded it lists the running ones with their
@@ -1316,6 +1457,7 @@
     started = true;
     setupMarked();
     connect();
+    renderPhone();
     const m = location.hash.match(/^#s\/(\d+)/);
     const key = m ? m[1] : (!narrow() ? store.get("console.cur") : null);
     if (key) select(key, !!m);   // Start with the drawer closed on phones.

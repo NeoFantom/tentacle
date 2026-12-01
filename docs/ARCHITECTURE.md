@@ -308,10 +308,27 @@ http(s) links open in the system browser and other schemes are ignored.
 JavaScript and DOM storage are on; file and content access, multiple windows,
 mixed content and third-party cookies are off; cookies are flushed on pause so
 the page's login survives restarts. The file chooser serves the page's
-attachment inputs; Back goes back in the page history, then closes the screen;
+attachment inputs; Back goes back in the page history (the page pushes an entry
+for each open layer), then closes the screen — on Android 13+ through an
+`OnBackInvokedCallback` registered only while the page can go back, so
+predictive back works at the bottom;
 rotation does not reload; main-frame load and TLS errors show a Retry / Change
 address panel (TLS errors are never bypassed). Debug builds accept
 `console_url=<url>` and `open_console=true`.
+
+With a console address set, a launcher start of `MainActivity` hands over to
+`ConsoleActivity` (the console is home); every other intent into
+`MainActivity` is unchanged. `ConsoleActivity` then also runs the update check
+and notification-listener health check that `MainActivity` runs on resume.
+The page gets a read-only JavaScript interface `TentaclePhone` (`status()` →
+`:core` `PhoneStatus` JSON: device, app version, server running, ways in,
+unviewed alerts, available update, ordered `attention`; `open("phone" |
+"alerts" | "update")` → native screen). `:core` `ConsoleBridgePolicy` allows it
+only while the main frame is the configured console origin outside its
+`pages/` path; it exposes no files, tokens or settings. State changes are
+signalled to the page with a `tentaclephonechange` DOM event. The main screen is
+titled "This phone" with the device model; native screens opened from the
+console slide up from the bottom and slide back down when closed.
 
 After `MY_PACKAGE_REPLACED`, an update started by Tentacle within the previous
 30 minutes can reopen the main activity only when the owner has opted into the
@@ -347,7 +364,7 @@ Lookup: `--config PATH` > `$TENTACLE_CONFIG` >
 | `[asr]` | Backend, language, model, diarisation, device, compute type, initial prompt, hotwords and command template. |
 | `[requests]` | Implementer command, repository, base and push/PR routing; optional personal fork/release and maintainer review command; tests, release, timeout and protected paths. |
 | `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `pages_dir`, `login_days`, `max_upload_mb`. See [CONSOLE.md](CONSOLE.md). |
-| `[console.agent]` | `relay_url`, token settings, `use_system_proxy`, `claude_dirs`, `claude_dir_labels`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `window_command` (template with `{cwd}`/`{script}`/`{command}`), `upload_dir`, `hold_s`. |
+| `[console.agent]` | `relay_url`, `display_name`, token settings, `use_system_proxy`, `claude_dirs`, `claude_dir_labels`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `window_command` (template with `{cwd}`/`{script}`/`{command}`), `upload_dir`, `hold_s`. |
 | `[notify]` | `question_command` (command string, shell-style split into argv without a shell; no default), `question_timeout_s = 300` (positive seconds). Used only for requested question generation. |
 
 Modules receive `Config`; credentials and machine-specific settings stay out of

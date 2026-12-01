@@ -113,6 +113,7 @@ max_upload_mb = 30             # attachments per message
 
 [console.agent]
 relay_url = ""                 # the console's web address, e.g. "https://example.com/console/"
+display_name = ""              # how this computer is named in the console; empty = host name
 token = ""                     # the agent token from `tentacle console token`, or use one of:
 token_file = ""
 token_env = ""

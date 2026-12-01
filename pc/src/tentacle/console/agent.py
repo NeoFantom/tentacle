@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import time
 from urllib.parse import urlsplit, urlunsplit
 
@@ -588,6 +589,9 @@ class Agent:
                     add(e.path)
         return out[:80]
 
+    def display_name(self) -> str:
+        return (self.cfg.display_name or socket.gethostname() or "computer").strip()[:80]
+
     # ---------- main loop ----------
     async def _writer(self, ws, q: asyncio.Queue) -> None:
         try:
@@ -611,6 +615,7 @@ class Agent:
                     backoff = 1
                     self.out = asyncio.Queue()
                     writer = asyncio.ensure_future(self._writer(ws, self.out))
+                    self.post({"t": "hello", "name": self.display_name(), "version": __version__})
                     self.flush_list()
                     async for raw in ws:
                         try:

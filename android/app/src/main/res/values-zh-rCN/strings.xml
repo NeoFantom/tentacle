@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Tentacle</string>
     <string name="tagline">让电脑读取这台手机上的文件。</string>
+    <string name="this_phone">这台手机</string>
+    <string name="phone_identity">%1$s · Tentacle %2$s</string>
     <string name="cancel">取消</string>
     <string name="save">保存</string>
     <string name="copy">复制</string>

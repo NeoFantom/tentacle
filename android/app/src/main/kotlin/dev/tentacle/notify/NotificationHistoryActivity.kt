@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import dev.tentacle.AppLanguage
 import dev.tentacle.R
+import dev.tentacle.console.PhoneNavigation
 import dev.tentacle.core.NotifyHistory
 import dev.tentacle.core.NotifyHistoryEntry
 import dev.tentacle.core.NotifyHistoryView
@@ -28,6 +29,7 @@ class NotificationHistoryActivity : Activity() {
     private var lastView: NotifyHistoryView? = null
     private lateinit var scroll: ScrollView
     private lateinit var body: LinearLayout
+    private var fromConsole = false
     private val refresh = object : Runnable {
         override fun run() {
             refreshHistory()
@@ -39,6 +41,9 @@ class NotificationHistoryActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fromConsole = savedInstanceState?.getBoolean("from_console")
+            ?: intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)
+        if (fromConsole) PhoneNavigation.configureNative(this)
         currentIds.addAll(savedInstanceState?.getStringArrayList("current_ids").orEmpty())
         intent.getStringExtra(PhoneNotifications.EXTRA_ID)?.let(currentIds::add)
         historyExpanded = savedInstanceState?.getBoolean("history_expanded") ?: false
@@ -72,6 +77,10 @@ class NotificationHistoryActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)) {
+            fromConsole = true
+            PhoneNavigation.configureNative(this)
+        }
         // A new tap starts a new batch: unviewed alerts plus the tapped one, not the previous visit's.
         currentIds.clear()
         intent.getStringExtra(PhoneNotifications.EXTRA_ID)?.let(currentIds::add)
@@ -95,7 +104,13 @@ class NotificationHistoryActivity : Activity() {
         outState.putStringArrayList("current_ids", ArrayList(currentIds))
         outState.putBoolean("history_expanded", historyExpanded)
         outState.putInt("scroll_y", scroll.scrollY)
+        outState.putBoolean("from_console", fromConsole)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun finish() {
+        super.finish()
+        if (fromConsole) PhoneNavigation.nativeFinished(this)
     }
 
     private fun refreshHistory() {

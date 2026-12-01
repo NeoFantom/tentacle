@@ -121,6 +121,7 @@ class Relay:
         self.browsers: set[Peer] = set()
         self.agent: Peer | None = None
         self.agent_since = 0
+        self.agent_name = ""          # the computer's display name, kept after the agent disconnects
         self.sessions: list = []
         self.pending: dict[str, tuple[Peer, object, asyncio.TimerHandle]] = {}
         self.static: dict[str, tuple[bytes, str, str]] = {}
@@ -316,7 +317,7 @@ class Relay:
             await self._run_browser(ws)
 
     def _agent_status(self) -> dict:
-        return {"t": "agent", "online": self.agent is not None, "since": self.agent_since}
+        return {"t": "agent", "online": self.agent is not None, "since": self.agent_since, "name": self.agent_name}
 
     def _broadcast(self, obj, only=None) -> None:
         s = json.dumps(obj, ensure_ascii=False)
@@ -449,7 +450,11 @@ class Relay:
         if not isinstance(m, dict):
             return
         t = m.get("t")
-        if t == "sessions":
+        if t == "hello":
+            name = m.get("name")
+            self.agent_name = " ".join(str(name).split())[:80] if isinstance(name, str) else ""
+            self._broadcast(self._agent_status())
+        elif t == "sessions":
             self.sessions = m.get("list") if isinstance(m.get("list"), list) else []
             self._broadcast({"t": "sessions", "list": self.sessions})
         elif t in ("events", "pending", "agents"):

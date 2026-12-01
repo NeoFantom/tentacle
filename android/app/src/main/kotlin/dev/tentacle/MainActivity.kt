@@ -30,6 +30,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -45,6 +46,8 @@ import dev.tentacle.core.RequestStore
 import dev.tentacle.core.RequestText
 import dev.tentacle.core.ServerInfo
 import dev.tentacle.core.ServerInfoParser
+import dev.tentacle.console.ConsoleActivity
+import dev.tentacle.console.PhoneNavigation
 import dev.tentacle.tailnet.TailnetLogic
 import dev.tentacle.tailnet.TailnetStatus
 import dev.tentacle.tunnel.TunnelKeys
@@ -74,6 +77,9 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private lateinit var screenSections: ScreenSections
+    private var fromConsole = false
+    private var redirectedToConsole = false
+    private var debugConsolePending = false
 
     private lateinit var updateBanner: LinearLayout
     private lateinit var updateBannerText: TextView
@@ -208,6 +214,23 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
+        if (savedInstanceState == null && isLauncherIntent(intent) && settings.consoleUrl.isNotEmpty()) {
+            redirectedToConsole = true
+            if (Build.VERSION.SDK_INT >= 34) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            }
+            startActivity(Intent(this, ConsoleActivity::class.java).putExtra(ConsoleActivity.EXTRA_HOME, true))
+            finish()
+            if (Build.VERSION.SDK_INT < 34) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+            return
+        }
+        fromConsole = savedInstanceState?.getBoolean(FROM_CONSOLE_STATE)
+            ?: intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)
+        if (fromConsole) PhoneNavigation.configureNative(this)
         AfterUpdate.cancelNotification(this)
         requestStore = RequestStores.get(this)
         screenSections = ScreenSections(savedInstanceState?.getStringArrayList(SECTIONS_STATE))
@@ -216,6 +239,7 @@ class MainActivity : Activity() {
         }
         buildScreen()
         savedInstanceState?.getString(REQUEST_DRAFT_STATE)?.let { requestText.setText(it) }
+        handlePhoneIntent(intent)
         handleDebugIntent(intent)
         AppUpdater.initialize(this)
         handleDebugUpdate(intent)
@@ -224,9 +248,26 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, false)) {
+            fromConsole = true
+            PhoneNavigation.configureNative(this)
+        }
+        handlePhoneIntent(intent)
         handleDebugIntent(intent)
         handleDebugUpdate(intent)
         handleUpdateIntent(intent)
+    }
+
+    private fun isLauncherIntent(intent: Intent): Boolean =
+        intent.action == Intent.ACTION_MAIN &&
+            intent.categories == setOf(Intent.CATEGORY_LAUNCHER) &&
+            intent.data == null && intent.extras?.isEmpty != false
+
+    private fun handlePhoneIntent(intent: Intent) {
+        if (!intent.getBooleanExtra(PhoneNavigation.EXTRA_SHOW_UPDATE, false)) return
+        intent.removeExtra(PhoneNavigation.EXTRA_SHOW_UPDATE)
+        scroll.post { scroll.smoothScrollTo(0, 0) }
     }
 
     private fun handleDebugIntent(intent: Intent) {
@@ -362,7 +403,7 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra("request_bug", false)) requestBug.performClick()
         if (intent.getBooleanExtra("open_console", false)) {
             intent.removeExtra("open_console")
-            startActivity(Intent(this, dev.tentacle.console.ConsoleActivity::class.java))
+            debugConsolePending = true
         }
         if (intent.getBooleanExtra("request_retry_first_failed", false)) {
             intent.removeExtra("request_retry_first_failed")
@@ -416,6 +457,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (redirectedToConsole) return
         syncConsoleSettings()
         activityVisible = true
         AfterUpdate.cancelNotification(this)
@@ -452,9 +494,18 @@ class MainActivity : Activity() {
         scroll.removeCallbacks(requestRefresh)
         scroll.post(requestRefresh)
         refreshRequests()
+        if (BuildConfig.DEBUG && debugConsolePending) {
+            debugConsolePending = false
+            // Let delivery of a reused activity's intent finish before opening the console.
+            scroll.post { if (fromConsole) finish() else PhoneNavigation.openConsole(this) }
+        }
     }
 
     override fun onPause() {
+        if (redirectedToConsole) {
+            super.onPause()
+            return
+        }
         activityVisible = false
         updatePromptDialog?.dismiss()
         updatePromptDialog = null
@@ -476,9 +527,19 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (redirectedToConsole) {
+            super.onSaveInstanceState(outState)
+            return
+        }
         if (::requestText.isInitialized) outState.putString(REQUEST_DRAFT_STATE, requestText.text.toString())
         outState.putStringArrayList(SECTIONS_STATE, screenSections.snapshot())
+        outState.putBoolean(FROM_CONSOLE_STATE, fromConsole)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun finish() {
+        super.finish()
+        if (fromConsole) PhoneNavigation.nativeFinished(this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -516,16 +577,25 @@ class MainActivity : Activity() {
 
         val header = column().also { content.addView(it) }
         header.setPadding(dp(4), dp(8), dp(4), dp(14))
-        text(header, getString(R.string.app_name), 26f, bold = true)
-        text(header, getString(R.string.tagline), 14f, secondary = true).setPadding(0, 0, 0, 0)
+        val titleRow = row(header).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_phone)
+            contentDescription = getString(R.string.this_phone)
+        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
+        text(titleRow, getString(R.string.this_phone), 26f, bold = true)
+        text(header, getString(R.string.phone_identity, DeviceEnvironment.deviceName, BuildConfig.VERSION_NAME),
+            14f, secondary = true).setPadding(0, 0, 0, 0)
 
         updateBannerSection()
         heroSection()
         notifyInbox = button(card(), getString(R.string.notify_inbox), ButtonKind.OUTLINE, fill = true) {
-            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
+            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java).apply {
+                if (fromConsole) putExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, true)
+            })
+            if (fromConsole) PhoneNavigation.nativeOpened(this)
         }
         button(card(), getString(R.string.console_title), ButtonKind.OUTLINE, fill = true) {
-            startActivity(Intent(this, dev.tentacle.console.ConsoleActivity::class.java))
+            if (fromConsole) finish() else PhoneNavigation.openConsole(this)
         }
         attentionSection()
         requestsSection()
@@ -2338,6 +2408,7 @@ class MainActivity : Activity() {
         const val SMS_READ_PERMISSION_REQUEST = 4
         const val REQUEST_DRAFT_STATE = "request_draft"
         const val SECTIONS_STATE = "screen_sections"
+        const val FROM_CONSOLE_STATE = "from_console"
         const val REQUEST_REFRESH_MS = 10_000L
     }
 }

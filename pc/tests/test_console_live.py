@@ -109,7 +109,7 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         self.port = self.relay.bound_port()
         self.base = f"http://127.0.0.1:{self.port}/console/"
         agent_cfg = config.ConsoleAgentConfig(relay_url=self.base, claude_dirs=[str(self.root / "claude-*")],
-                                              hold_s=0.3)
+                                              hold_s=0.3, display_name="  Test   box ")
         self.tmux = StubTmux()
         self.claude_dir = claude
         self.agent = Agent(agent_cfg, TOKEN, str(self.root / "uploads"), tmux=self.tmux,
@@ -255,6 +255,8 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
     async def test_sessions_history_send_and_recall(self):
         ws = await self.browser(await self.login())
         key = str(self.child.pid)
+        m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and m.get("name"))
+        self.assertEqual((m["online"], m["name"]), (True, "Test box"))
         m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and m["list"])
         s = m["list"][0]
         self.assertEqual((s["key"], s["cwd"], s["account"], s["via"]), (key, self.cwd, "claude-test", "tmux"))

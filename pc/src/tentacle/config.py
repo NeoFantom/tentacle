@@ -229,6 +229,7 @@ class ConsoleLaunch:
 class ConsoleAgentConfig:
     """`tentacle console agent`: runs on the computer with the Claude Code sessions."""
     relay_url: str = ""             # the console's web address, e.g. https://example.com/console/
+    display_name: str = ""          # this computer's name in the console; empty = host name
     token: str = ""
     token_file: str = ""
     token_env: str = ""
@@ -246,7 +247,7 @@ class ConsoleAgentConfig:
 
     def __post_init__(self) -> None:
         where = "console.agent"
-        _check_str_fields(self, where, ("relay_url", "token", "token_file", "token_env",
+        _check_str_fields(self, where, ("relay_url", "display_name", "token", "token_file", "token_env",
                                         "background_tmux_socket", "upload_dir"))
         if not isinstance(self.use_system_proxy, bool):
             raise ConfigError(f"[{where}] use_system_proxy must be true or false")

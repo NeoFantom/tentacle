@@ -16,8 +16,17 @@ import java.net.SocketException
 import java.util.TimeZone
 
 object DeviceEnvironment {
-    val deviceName: String get() = "${Build.MANUFACTURER} ${Build.MODEL}"
+    val deviceName: String get() = deviceName(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
     val timezoneId: String get() = TimeZone.getDefault().id
+
+    internal fun deviceName(manufacturer: String, model: String): String {
+        val maker = manufacturer.trim()
+        val product = model.trim()
+        if (maker.isEmpty()) return product
+        if (product.isEmpty()) return maker
+        return if (product.equals(maker, ignoreCase = true) ||
+            product.startsWith("$maker ", ignoreCase = true)) product else "$maker $product"
+    }
 
     fun allFilesAccess(context: Context): Boolean = if (Build.VERSION.SDK_INT >= 30) {
         Environment.isExternalStorageManager()

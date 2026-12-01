@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Tentacle</string>
     <string name="tagline">Lets your computer read the files on this phone.</string>
+    <string name="this_phone">This phone</string>
+    <string name="phone_identity">%1$s · Tentacle %2$s</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="copy">Copy</string>

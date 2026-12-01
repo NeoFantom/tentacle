@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -31,10 +32,24 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import android.window.OnBackInvokedCallback
 import dev.tentacle.AppLanguage
+import dev.tentacle.BuildConfig
+import dev.tentacle.DeviceEnvironment
+import dev.tentacle.MainActivity
 import dev.tentacle.R
+import dev.tentacle.ServerService
+import dev.tentacle.ServerStatus
 import dev.tentacle.Settings
+import dev.tentacle.core.ConsoleBridgePolicy
 import dev.tentacle.core.ConsoleUrl
+import dev.tentacle.core.PhoneStatus
+import dev.tentacle.notify.NotificationHistoryActivity
+import dev.tentacle.notify.PhoneNotifications
+import dev.tentacle.tailnet.TailnetStatus
+import dev.tentacle.tunnel.TunnelStatus
+import dev.tentacle.update.AppUpdater
+import dev.tentacle.update.UpdateState
 
 /** An owner's web console, with authentication and content owned by the web page. */
 class ConsoleActivity : Activity() {
@@ -44,12 +59,25 @@ class ConsoleActivity : Activity() {
     private lateinit var panel: ScrollView
     private lateinit var panelBody: LinearLayout
     private var addressField: EditText? = null
-    private var configuredUrl = ""
+    @Volatile private var configuredUrl = ""
+    @Volatile private var currentMainFrameUrl = ""
     private var pageUrl = ""
     private var screen = PAGE
     private var errorDescription = ""
     private var resetHistory = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var backCallback: OnBackInvokedCallback? = null
+    private var resumed = false
+    private var bridgeInstalled = false
+    private var lastPhoneStatus = ""
+    private val subscriptions = mutableListOf<AutoCloseable>()
+    private val statusRefresh = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            refreshPhoneStatus()
+            webView.postDelayed(this, 5_000)
+        }
+    }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
@@ -57,6 +85,17 @@ class ConsoleActivity : Activity() {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
         configuredUrl = settings.consoleUrl
+        AppUpdater.initialize(this)
+        if (Build.VERSION.SDK_INT >= 34) {
+            when {
+                intent.getBooleanExtra(EXTRA_HOME, false) ->
+                    overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_PHONE, false) -> {
+                    overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.phone_stay, R.anim.phone_down)
+                    overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.phone_up, R.anim.phone_stay)
+                }
+            }
+        }
         root = FrameLayout(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             setOnApplyWindowInsetsListener { view, insets ->
@@ -74,6 +113,7 @@ class ConsoleActivity : Activity() {
             }
         }
         webView = createWebView()
+        updateBridge()
         root.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         panelBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -86,15 +126,12 @@ class ConsoleActivity : Activity() {
         root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         root.requestApplyInsets()
-        if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
-        }
-
         val sameAddress = savedInstanceState?.getString("configured_url") == configuredUrl
         val restored = if (sameAddress && configuredUrl.isNotEmpty()) {
             savedInstanceState?.getBundle("web_state")?.let(webView::restoreState) != null
         } else false
         pageUrl = if (sameAddress) savedInstanceState?.getString("page_url") ?: configuredUrl else configuredUrl
+        if (restored) currentMainFrameUrl = webView.url.orEmpty()
         when {
             configuredUrl.isEmpty() || sameAddress && savedInstanceState?.getString("screen") == FORM ->
                 showAddressForm(savedInstanceState?.getString("address_draft") ?: configuredUrl)
@@ -129,7 +166,14 @@ class ConsoleActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = routeNavigation(url)
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                currentMainFrameUrl = url
                 if (ConsoleUrl.sameOrigin(configuredUrl, url)) pageUrl = url
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                currentMainFrameUrl = url
+                if (ConsoleUrl.sameOrigin(configuredUrl, url)) pageUrl = url
+                updateBackCallback()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -137,6 +181,8 @@ class ConsoleActivity : Activity() {
                     view.clearHistory()
                     resetHistory = false
                 }
+                updateBackCallback()
+                refreshPhoneStatus(force = true)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -187,6 +233,7 @@ class ConsoleActivity : Activity() {
         addressField = null
         panel.visibility = View.GONE
         webView.visibility = View.VISIBLE
+        updateBackCallback()
     }
 
     private fun loadPage(url: String) {
@@ -202,6 +249,8 @@ class ConsoleActivity : Activity() {
     private fun showError(description: String) {
         if (screen != PAGE) return
         screen = ERROR
+        currentMainFrameUrl = ""
+        updateBackCallback()
         errorDescription = description
         webView.stopLoading()
         webView.visibility = View.GONE
@@ -217,6 +266,8 @@ class ConsoleActivity : Activity() {
 
     private fun showAddressForm(draft: String) {
         screen = FORM
+        currentMainFrameUrl = ""
+        updateBackCallback()
         webView.stopLoading()
         webView.visibility = View.GONE
         panel.visibility = View.VISIBLE
@@ -245,6 +296,7 @@ class ConsoleActivity : Activity() {
             } else {
                 settings.consoleUrl = normalized
                 configuredUrl = normalized
+                updateBridge()
                 getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
                 input.clearFocus()
                 resetHistory = true
@@ -254,13 +306,107 @@ class ConsoleActivity : Activity() {
     }
 
     @Deprecated("Framework fallback for Android 12 and earlier")
-    override fun onBackPressed() = goBack()
+    override fun onBackPressed() {
+        if (Build.VERSION.SDK_INT < 33 && screen == PAGE && webView.canGoBack()) goBackInPage()
+        else super.onBackPressed()
+    }
 
-    private fun goBack() {
-        if (webView.canGoBack()) {
-            showPage()
-            webView.goBack()
-        } else finish()
+    private fun goBackInPage() {
+        webView.goBack()
+        updateBackCallback()
+        webView.post { updateBackCallback() }
+    }
+
+    private fun updateBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val needed = resumed && screen == PAGE && webView.canGoBack()
+        if (needed && backCallback == null) {
+            val callback = OnBackInvokedCallback { goBackInPage() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        } else if (!needed) {
+            backCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
+            backCallback = null
+        }
+    }
+
+    private fun updateBridge() {
+        if (configuredUrl.isNotEmpty() && !bridgeInstalled) {
+            webView.addJavascriptInterface(PhoneBridge(), "TentaclePhone")
+            bridgeInstalled = true
+        } else if (configuredUrl.isEmpty() && bridgeInstalled) {
+            webView.removeJavascriptInterface("TentaclePhone")
+            bridgeInstalled = false
+        }
+    }
+
+    private fun bridgeAllowed() = ConsoleBridgePolicy.allowed(configuredUrl, currentMainFrameUrl)
+
+    /** WebView invokes these methods on its bridge thread, never on the UI thread. */
+    private inner class PhoneBridge {
+        @JavascriptInterface
+        fun status(): String {
+            if (!bridgeAllowed()) return "{\"v\":1,\"allowed\":false}"
+            return phoneStatus()
+        }
+
+        @JavascriptInterface
+        fun open(target: String): Boolean {
+            if (!bridgeAllowed()) return false
+            val destination = when (target) {
+                "phone", "update" -> MainActivity::class.java
+                "alerts" -> NotificationHistoryActivity::class.java
+                else -> return false
+            }
+            runOnUiThread {
+                // Navigation may have changed while this bridge call was queued.
+                if (!bridgeAllowed()) return@runOnUiThread
+                startActivity(Intent(this@ConsoleActivity, destination)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .putExtra(PhoneNavigation.EXTRA_FROM_CONSOLE, true)
+                    .putExtra(PhoneNavigation.EXTRA_SHOW_UPDATE, target == "update"))
+                PhoneNavigation.nativeOpened(this@ConsoleActivity)
+            }
+            return true
+        }
+    }
+
+    private fun phoneStatus(): String {
+        val tailnet = TailnetStatus.value
+        val tunnel = TunnelStatus.value
+        val paths = buildList {
+            if (DeviceEnvironment.addresses(this@ConsoleActivity).any { it.priority == 0 }) add("lan")
+            if (tailnet.mode == TailnetStatus.Mode.RUNNING && !tailnet.ip.isNullOrEmpty()) add("tailnet")
+            if (tunnel.mode == TunnelStatus.Mode.CONNECTED) add("tunnel")
+        }
+        val update = when (val state = AppUpdater.state) {
+            is UpdateState.Available -> state.release.version
+            is UpdateState.PermissionRequired -> state.release.version
+            is UpdateState.Downloading -> state.release.version
+            is UpdateState.Installing -> state.release.version
+            else -> null
+        }
+        return PhoneStatus(
+            device = DeviceEnvironment.deviceName,
+            app = BuildConfig.VERSION_NAME,
+            lang = if (resources.configuration.locales[0].language == "zh") "zh" else "en",
+            running = ServerStatus.value.running,
+            paths = paths,
+            alerts = PhoneNotifications.history(this).snapshot().current.size,
+            update = update,
+            connectionError = settings.tailnetEnabled && tailnet.mode == TailnetStatus.Mode.ERROR ||
+                settings.tunnelEnabled && tunnel.mode == TunnelStatus.Mode.ERROR,
+        ).toJson()
+    }
+
+    private fun refreshPhoneStatus(force: Boolean = false) {
+        if (!resumed) return
+        val status = phoneStatus()
+        val changed = status != lastPhoneStatus
+        lastPhoneStatus = status
+        if ((force || changed) && bridgeAllowed()) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('tentaclephonechange'))", null)
+        }
     }
 
     @Deprecated("Framework result API for API 26 compatibility")
@@ -300,10 +446,37 @@ class ConsoleActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        val savedUrl = settings.consoleUrl
+        if (savedUrl != configuredUrl) {
+            currentMainFrameUrl = ""
+            configuredUrl = savedUrl
+            updateBridge()
+            resetHistory = true
+            if (savedUrl.isEmpty()) showAddressForm("") else loadPage(savedUrl)
+        }
         webView.onResume()
+        updateBackCallback()
+        ServerService.refreshNotificationChannel(this)
+        AppUpdater.refreshNotificationChannel(this)
+        PhoneNotifications.createChannels(this)
+        dev.tentacle.feed.NotificationListenerHealth.ensureBound(this, "console opened")
+        AppUpdater.check(this)
+        val changed = { runOnUiThread { refreshPhoneStatus() }; Unit }
+        subscriptions += ServerStatus.observe { changed() }
+        subscriptions += TailnetStatus.observe { changed() }
+        subscriptions += TunnelStatus.observe { changed() }
+        subscriptions += AppUpdater.observe { changed() }
+        refreshPhoneStatus(force = true)
+        webView.postDelayed(statusRefresh, 5_000)
     }
 
     override fun onPause() {
+        resumed = false
+        updateBackCallback()
+        subscriptions.forEach(AutoCloseable::close)
+        subscriptions.clear()
+        webView.removeCallbacks(statusRefresh)
         CookieManager.getInstance().flush()
         webView.onPause()
         super.onPause()
@@ -315,6 +488,14 @@ class ConsoleActivity : Activity() {
         webView.stopLoading()
         webView.destroy()
         super.onDestroy()
+    }
+
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34 && intent.getBooleanExtra(PhoneNavigation.EXTRA_FROM_PHONE, false)) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.phone_up, R.anim.phone_stay)
+        }
     }
 
     private fun label(value: String, size: Float = 16f) = TextView(this).apply {
@@ -338,10 +519,11 @@ class ConsoleActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private companion object {
-        const val FILE_REQUEST = 1
-        const val PAGE = "page"
-        const val FORM = "form"
-        const val ERROR = "error"
+    companion object {
+        const val EXTRA_HOME = "console_home"
+        private const val FILE_REQUEST = 1
+        private const val PAGE = "page"
+        private const val FORM = "form"
+        private const val ERROR = "error"
     }
 }

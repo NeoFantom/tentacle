@@ -1,6 +1,19 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "With a console address set, Tentacle opens straight into the Console, and Back first closes the open panel or dialog there.",
+        "“This phone” at the bottom of the session list, and a small pill at the top when something needs you, take you to the phone's status, alerts and updates.",
+        "The Console now shows which computer you are working on, and the phone screens are titled “This phone”."
+      ],
+      "zh": [
+        "设置了控制台地址后，打开 Tentacle 直接进入控制台；按返回键会先关掉控制台里打开的面板或对话框。",
+        "会话列表底部的“这台手机”，以及有事时顶部出现的小胶囊，可以回到手机的状态、提醒和更新。",
+        "控制台会显示你正在操作的是哪台电脑，手机这边的界面标题改为“这台手机”。"
+      ]
+    },
+    {
       "version": "0.10.1",
       "en": [
         "The console page loads its newest version right after an update, even behind a caching proxy."

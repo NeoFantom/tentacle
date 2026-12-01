@@ -45,6 +45,7 @@
             android:excludeFromRecents="true" />
         <activity android:name=".notify.NotificationHistoryActivity" android:exported="false" />
         <activity android:name=".console.ConsoleActivity" android:exported="false"
+            android:enableOnBackInvokedCallback="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <receiver android:name=".notify.NotifyReceiver" android:exported="false" />
