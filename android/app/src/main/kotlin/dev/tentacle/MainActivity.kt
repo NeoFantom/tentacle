@@ -68,20 +68,29 @@ import dev.tentacle.update.UpdatePrompt
 import java.net.InetAddress
 
 /**
- * Hosts the live phone and console faces. The phone screen is ordered by
- * importance: update banner (only when an update is
- * ready), status card with the single Start/Stop action and the state of each
- * way in, "needs attention" fixes (only while something is missing), compact
- * disclosures for requests, pairing, connection options and settings.
+ * Hosts the live phone and console faces. The phone face is a small app of its own:
+ * a status pill, the flip ball and the inbox bell on top, four destinations at the
+ * bottom (Home, Connect, Improve, Settings) and detail pages opened from Settings.
+ * Home answers "is it working, can the computer reach me, what do I share, what needs
+ * fixing"; the other tabs hold one job each.
  */
 class MainActivity : Activity() {
     private enum class Tone { GOOD, WARN, BAD, NEUTRAL, BUSY }
     private enum class ButtonKind { PRIMARY, TONAL, OUTLINE }
 
     private lateinit var settings: Settings
-    private lateinit var scroll: ScrollView
-    private lateinit var content: LinearLayout
     private lateinit var screenSections: ScreenSections
+    private lateinit var nav: PhoneNavigation
+    private lateinit var pageHost: FrameLayout
+    private lateinit var pageHeader: LinearLayout
+    private lateinit var pageHeaderTitle: TextView
+    private lateinit var bottomBar: PhoneBottomBar
+    private val tabScrolls = linkedMapOf<PhoneTab, ScrollView>()
+    private val tabColumns = mutableMapOf<PhoneTab, LinearLayout>()
+    private val pageScrolls = linkedMapOf<PhonePage, ScrollView>()
+    private val pageColumns = mutableMapOf<PhonePage, LinearLayout>()
+    /** The scroll view of whatever page is showing now. */
+    private val scroll: ScrollView get() = nav.page?.let(pageScrolls::getValue) ?: tabScrolls.getValue(nav.tab)
     private lateinit var faces: FaceDeck
     private var consoleFace: ConsoleFace? = null
     private var backCallback: OnBackInvokedCallback? = null
@@ -113,26 +122,22 @@ class MainActivity : Activity() {
     private lateinit var attentionCard: LinearLayout
     private lateinit var attentionItems: LinearLayout
 
-    private lateinit var connectCard: LinearLayout
-    private lateinit var connectBody: Expander
+    private lateinit var pairCard: LinearLayout
+    private lateinit var settingsTop: TextView
     private lateinit var connectMore: Expander
     private lateinit var pairs: LinearLayout
     private lateinit var tokenText: TextView
     private lateinit var showToken: Button
 
     private lateinit var requestStore: RequestStore
-    private lateinit var requestsCard: LinearLayout
-    private lateinit var requestsBody: Expander
-    private lateinit var requestSummary: TextView
     private lateinit var requestText: EditText
     private lateinit var requestCounter: TextView
     private lateinit var requestSend: Button
     private lateinit var requestServerNote: TextView
     private lateinit var requestBug: Button
     private lateinit var computerStatus: TextView
-    private lateinit var requestsMore: Expander
+    private lateinit var requestHistory: LinearLayout
 
-    private lateinit var connectionsBody: Expander
     private lateinit var tailnetCard: LinearLayout
     private lateinit var tailnetSwitch: Switch
     private lateinit var tailnetStatusText: TextView
@@ -160,9 +165,19 @@ class MainActivity : Activity() {
     private lateinit var hostFingerprint: TextView
     private lateinit var trustNewKey: Button
 
-    private lateinit var settingsCard: LinearLayout
-    private lateinit var settingsBody: Expander
-    private lateinit var portText: TextView
+    private lateinit var sharedCodesRow: ListRow
+    private lateinit var sharedNotificationsRow: ListRow
+    private lateinit var sharedSmsRow: ListRow
+    private lateinit var codesRow: ListRow
+    private lateinit var phoneNotificationsRow: ListRow
+    private lateinit var smsRow: ListRow
+    private lateinit var alertsRow: ListRow
+    private lateinit var alertHistoryRow: ListRow
+    private lateinit var consoleRow: ListRow
+    private lateinit var portRow: ListRow
+    private lateinit var languageRow: ListRow
+    private lateinit var updateRow: ListRow
+    private lateinit var updateSourceRow: ListRow
     private lateinit var boot: Switch
     private lateinit var phoneNotificationsSwitch: Switch
     private lateinit var phoneNotificationsOngoing: Switch
@@ -189,8 +204,6 @@ class MainActivity : Activity() {
     private lateinit var codesAccessHelp: LinearLayout
     private lateinit var codesSmsHelp: LinearLayout
     private var codesXiaomiHelp: TextView? = null
-    private lateinit var updateStatusText: TextView
-    private lateinit var checkUpdates: Button
     private lateinit var updateSourceField: EditText
     private lateinit var consoleUrlText: TextView
     private lateinit var consoleUrlField: EditText
@@ -220,7 +233,7 @@ class MainActivity : Activity() {
             refreshCodes()
             refreshPhoneNotifications()
             refreshSms()
-            scroll.postDelayed(this, REQUEST_REFRESH_MS)
+            pageHost.postDelayed(this, REQUEST_REFRESH_MS)
         }
     }
     @Volatile private var cloudflareCheck = 0
@@ -234,6 +247,7 @@ class MainActivity : Activity() {
         AfterUpdate.cancelNotification(this)
         requestStore = RequestStores.get(this)
         screenSections = ScreenSections(savedInstanceState?.getStringArrayList(SECTIONS_STATE))
+        nav = PhoneNavigation(savedInstanceState?.getString(NAV_STATE))
         if (savedInstanceState == null && settings.tunnelEnabled && settings.tunnelHost.isBlank()) {
             screenSections.setOpen(ScreenSection.SERVER_SETUP, true)
         }
@@ -254,7 +268,9 @@ class MainActivity : Activity() {
             savedInstanceState?.getBoolean("console_front"), requestedFace, pendingNotes)
         debugConsolePending = false
         if (consoleFirst) showConsole(animate = false)
-        savedInstanceState?.getInt("phone_scroll_y")?.let { position -> scroll.post { scroll.scrollTo(0, position) } }
+        savedInstanceState?.getIntArray(SCROLL_STATE)?.let { positions ->
+            allScrolls().zip(positions.toList()).forEach { (view, y) -> view.post { view.scrollTo(0, y) } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -290,7 +306,7 @@ class MainActivity : Activity() {
     private fun handlePhoneIntent(intent: Intent) {
         if (!intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) return
         intent.removeExtra(EXTRA_SHOW_UPDATE)
-        scroll.post { scroll.smoothScrollTo(0, 0) }
+        goHome()
     }
 
     private fun debugFace(intent: Intent): Boolean? {
@@ -330,7 +346,7 @@ class MainActivity : Activity() {
         faces.showConsole(false) {
             when (target) {
                 "alerts" -> startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
-                "update" -> scroll.post { scroll.smoothScrollTo(0, 0) }
+                "phone", "update" -> goHome()
             }
         }
     }
@@ -343,6 +359,11 @@ class MainActivity : Activity() {
             console.goBack()
             return true
         }
+        // Inside the phone face: close a detail page, then return Home, then flip.
+        if (nav.back()) {
+            showNavigation()
+            return true
+        }
         if (settings.consoleUrl.isEmpty()) return false
         showConsole()
         return true
@@ -353,7 +374,7 @@ class MainActivity : Activity() {
         consoleFace?.active = activityVisible && faces.consoleOnTop && !faces.flipping
         if (Build.VERSION.SDK_INT < 33) return
         val needed = activityVisible && (faces.flipping ||
-            if (faces.consoleOnTop) consoleFace?.canGoBack() == true else settings.consoleUrl.isNotEmpty())
+            if (faces.consoleOnTop) consoleFace?.canGoBack() == true else nav.canGoBack || settings.consoleUrl.isNotEmpty())
         if (needed && backCallback == null) {
             val callback = OnBackInvokedCallback { handleFaceBack() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
@@ -462,7 +483,7 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra("autostart", false)) ServerService.start(this, restart = restart)
         else if (restart && ServerStatus.value.running) ServerService.start(this, restart = true)
         // Delayed: stopping a service before it reached startForeground() crashes the app.
-        if (intent.getBooleanExtra("stop", false)) scroll.postDelayed({ ServerService.stop(this) }, 1500)
+        if (intent.getBooleanExtra("stop", false)) pageHost.postDelayed({ ServerService.stop(this) }, 1500)
         if (restart) loadServerFields()
         updating = true
         tailnetSwitch.isChecked = settings.tailnetEnabled
@@ -470,32 +491,41 @@ class MainActivity : Activity() {
         updating = false
         intent.getStringExtra("paste_text")?.let {
             serverSetup.open = true
+            selectTab(PhoneTab.CONNECT)
             pasteBox.setText(it)
             recognize()
         }
-        intent.getStringExtra("request_text")?.let { requestsBody.open = true; requestText.setText(it) }
+        intent.getStringExtra("request_text")?.let { selectTab(PhoneTab.REQUESTS); requestText.setText(it) }
         intent.getStringExtra("expand")?.split(',')?.map(String::trim)?.forEach { name ->
             when (name) {
-                "more" -> { connectBody.open = true; connectMore.open = true }
-                "tailnet" -> { connectionsBody.open = true; tailnetAdvanced.open = true }
-                "server" -> { connectionsBody.open = true; serverSetup.open = true }
-                "keys" -> { connectionsBody.open = true; serverKeys.open = true }
-                "settings" -> settingsBody.open = true
-                "requests" -> requestsBody.open = true
-                "requests_more" -> { requestsBody.open = true; requestsMore.open = true }
+                "more" -> { connectMore.open = true; selectTab(PhoneTab.CONNECT) }
+                "tailnet" -> { tailnetAdvanced.open = true; selectTab(PhoneTab.CONNECT) }
+                "server" -> { serverSetup.open = true; selectTab(PhoneTab.CONNECT) }
+                "keys" -> { serverKeys.open = true; selectTab(PhoneTab.CONNECT) }
+                "settings" -> selectTab(PhoneTab.SETTINGS)
+                "requests", "requests_more" -> selectTab(PhoneTab.REQUESTS)
             }
+        }
+        // Screenshots and end-to-end runs: tab=home|connect|requests|settings, page=<PhonePage name>.
+        intent.getStringExtra("tab")?.let { name ->
+            PhoneTab.entries.firstOrNull { it.name.equals(name, true) }?.let { if (it != nav.tab || nav.page != null) selectTab(it) }
+            intent.removeExtra("tab")
+        }
+        intent.getStringExtra("page")?.let { name ->
+            PhonePage.entries.firstOrNull { it.name.equals(name, true) }?.let(::openPage)
+            intent.removeExtra("page")
         }
         intent.getStringExtra("scroll_to")?.let { name ->
             val target = when (name) {
-                "connect" -> connectCard
-                "requests" -> requestsCard
+                "connect" -> pairCard
+                "requests" -> requestText
                 "tailnet" -> tailnetCard
                 "server" -> serverCard
-                "settings" -> settingsCard
+                "settings" -> settingsTop
                 "bottom", "top" -> null
                 else -> hero
             }
-            scroll.postDelayed({
+            pageHost.postDelayed({
                 when {
                     target != null -> scrollToCard(target)
                     name == "top" -> scroll.scrollTo(0, 0)
@@ -513,12 +543,12 @@ class MainActivity : Activity() {
             intent.removeExtra("request_retry_first_failed")
             refreshRequests()
             requestStore.list().firstOrNull { it.status == "failed" }?.let {
-                content.findViewWithTag<Button>("request_retry:${it.id}")?.performClick()
+                requestHistory.findViewWithTag<Button>("request_retry:${it.id}")?.performClick()
             }
         }
         if (intent.getBooleanExtra("crash_test", false)) {
             intent.removeExtra("crash_test")
-            scroll.post { throw RuntimeException("Crash test") }
+            pageHost.post { throw RuntimeException("Crash test") }
         }
         refresh()
     }
@@ -599,8 +629,8 @@ class MainActivity : Activity() {
         } }
         requestSubscription = requestStore.observe { runOnUiThread { refreshRequests() } }
         requestRefreshActive = true
-        scroll.removeCallbacks(requestRefresh)
-        scroll.post(requestRefresh)
+        pageHost.removeCallbacks(requestRefresh)
+        pageHost.post(requestRefresh)
         refreshRequests()
     }
 
@@ -623,7 +653,7 @@ class MainActivity : Activity() {
         requestSubscription?.close()
         requestSubscription = null
         requestRefreshActive = false
-        scroll.removeCallbacks(requestRefresh)
+        pageHost.removeCallbacks(requestRefresh)
         tokenVisible = false
         refresh()
         super.onPause()
@@ -634,7 +664,8 @@ class MainActivity : Activity() {
         outState.putStringArrayList(SECTIONS_STATE, screenSections.snapshot())
         outState.putBoolean("console_front", faces.savedConsoleOnTop)
         outState.putBundle("console_face", consoleFace?.saveState())
-        outState.putInt("phone_scroll_y", scroll.scrollY)
+        outState.putString(NAV_STATE, nav.snapshot())
+        outState.putIntArray(SCROLL_STATE, allScrolls().map { it.scrollY }.toIntArray())
         outState.putBoolean("notes_open", whatsNewDialog != null)
         outState.putBoolean("console_after_notes", returnToConsoleAfterNotes)
         super.onSaveInstanceState(outState)
@@ -655,7 +686,7 @@ class MainActivity : Activity() {
         consoleFace?.configurationChanged()
         faces.requestApplyInsets()
         // The native layout uses match-parent/weighted rows and reflows without rebuilding it.
-        scroll.requestLayout()
+        pageHost.requestLayout()
     }
 
     @Deprecated("Framework result API for API 26 compatibility")
@@ -684,30 +715,45 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- screen
 
     private fun buildScreen() {
-        scroll = AnchoredScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = true
-        }
-        content = column().apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
-        scroll.addView(content)
         phoneTopBar = FaceTopBar(this).apply {
-            setIdentity(getString(R.string.this_phone), getString(R.string.face_phone_stopped, Build.MODEL), false)
-            setAlerts(getString(R.string.notify_inbox), false) {
-                startActivity(Intent(this@MainActivity, dev.tentacle.notify.NotificationHistoryActivity::class.java))
-            }
-            setSettings(getString(R.string.settings)) {
-                settingsBody.open = true
-                scrollToCard(settingsCard)
-            }
+            setName(DeviceEnvironment.deviceName, getString(R.string.phone_name_description, DeviceEnvironment.deviceName))
+            setAlerts(getString(R.string.notify_inbox), false) { openInbox() }
         }
+        pageHost = FrameLayout(this)
+        pageHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(color(R.color.bg))
+            setPadding(dp(4), dp(4), dp(16), dp(4))
+            visibility = View.GONE
+        }
+        val back = android.widget.ImageButton(this).apply {
+            setImageResource(R.drawable.ic_back)
+            drawable.mutate().setTint(color(R.color.text_primary))
+            background = getDrawable(R.drawable.bg_row)
+            contentDescription = getString(R.string.nav_back)
+            setOnClickListener { if (nav.back()) showNavigation() }
+        }
+        pageHeader.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+        pageHeaderTitle = text(pageHeader, "", 20f, bold = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+            accessibilityHeading()
+        }
+        bottomBar = PhoneBottomBar(this, ::selectTab)
         val phoneScreen = column().apply {
             setBackgroundColor(color(R.color.bg))
             addView(phoneTopBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
-            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(pageHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(pageHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bottomBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         faces = FaceDeck(this, ::updateFaceNavigation).apply {
             setPhone(phoneScreen)
             prepareConsole = { ensureConsole().syncAddress() }
+            // The keyboard covers the bottom bar's place; give its height to the page instead.
+            imeChanged = { visible -> bottomBar.visibility = if (visible) View.GONE else View.VISIBLE }
         }
         window.setBackgroundDrawableResource(android.R.color.black)
         @Suppress("DEPRECATION")
@@ -719,24 +765,107 @@ class MainActivity : Activity() {
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
         setContentView(faces)
 
-        updateBannerSection()
-        heroSection()
-        attentionSection()
-        requestsSection()
-        connectSection()
-        val connectionsCard = disclosureCard()
-        connectionsBody = expander(connectionsCard, getString(R.string.ways_title), ScreenSection.CONNECTIONS, large = true)
-        text(connectionsBody.body, getString(R.string.ways_lan_note), 14f, secondary = true)
-        tailnetSection(connectionsBody.body)
-        serverSection(connectionsBody.body)
-        settingsSection()
-        footerSection()
-        text(content, getString(R.string.phone_identity, DeviceEnvironment.deviceName, BuildConfig.VERSION_NAME),
-            12f, secondary = true).apply { gravity = Gravity.CENTER }
+        PhoneTab.entries.forEach { tab -> newPage().let { (view, column) -> tabScrolls[tab] = view; tabColumns[tab] = column } }
+        PhonePage.entries.forEach { page -> newPage().let { (view, column) -> pageScrolls[page] = view; pageColumns[page] = column } }
+
+        val home = tabColumns.getValue(PhoneTab.HOME)
+        updateBannerSection(home)
+        heroSection(home)
+        attentionSection(home)
+        sharedSection(home)
+        connectSection(tabColumns.getValue(PhoneTab.CONNECT))
+        requestsSection(tabColumns.getValue(PhoneTab.REQUESTS))
+        settingsSection(tabColumns.getValue(PhoneTab.SETTINGS))
+        showNavigation()
     }
 
-    private fun updateBannerSection() {
-        updateBanner = card().apply { background = rounded(color(R.color.accent_container), 20) }
+    /** One scrolling page: a column of cards, centred and capped in width on wide screens. */
+    private fun newPage(): Pair<ScrollView, LinearLayout> {
+        val column = column().apply { setPadding(dp(16), dp(12), dp(16), dp(24)) }
+        val view = AnchoredScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = true
+            visibility = View.GONE
+            addView(column)
+        }
+        view.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) view.post {
+                val side = maxOf(dp(16), (view.width - dp(MAX_CONTENT_DP)) / 2)
+                if (column.paddingLeft != side) column.setPadding(side, column.paddingTop, side, column.paddingBottom)
+            }
+        }
+        pageHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return view to column
+    }
+
+    private fun allScrolls(): List<ScrollView> = tabScrolls.values + pageScrolls.values
+
+    private fun pageTitle(page: PhonePage): String = getString(when (page) {
+        PhonePage.ALERTS -> R.string.row_alerts
+        PhonePage.CODES -> R.string.codes_title
+        PhonePage.PHONE_NOTIFICATIONS -> R.string.row_phone_notifications
+        PhonePage.SMS -> R.string.row_sms
+        PhonePage.CONSOLE -> R.string.console_url
+        PhonePage.UPDATE_SOURCE -> R.string.update_source
+    })
+
+    /** Shows the page that [nav] points at and hides the rest. */
+    private fun showNavigation(scrollTop: Boolean = false) {
+        val page = nav.page
+        val visible = scroll
+        if (visible.visibility != View.VISIBLE) {
+            val focused = currentFocus
+            if (focused != null && pageHost.indexOfChild(visible) >= 0 && !isDescendant(visible, focused)) {
+                getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(focused.windowToken, 0)
+                focused.clearFocus()
+            }
+        }
+        allScrolls().forEach { it.visibility = if (it === visible) View.VISIBLE else View.GONE }
+        pageHeader.visibility = if (page != null) View.VISIBLE else View.GONE
+        pageHeaderTitle.text = page?.let(::pageTitle).orEmpty()
+        bottomBar.select(nav.tab)
+        refreshHomeDot()
+        if (scrollTop) visible.post { visible.smoothScrollTo(0, 0) }
+        updateFaceNavigation()
+    }
+
+    private fun refreshHomeDot() {
+        if (!::attentionItems.isInitialized) return
+        bottomBar.setDot(PhoneTab.HOME, attentionItems.childCount > 0 && nav.tab != PhoneTab.HOME,
+            getString(R.string.attention_title))
+    }
+
+    private fun isDescendant(ancestor: View, view: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    private fun selectTab(tab: PhoneTab) {
+        val reselected = nav.select(tab)
+        showNavigation(scrollTop = reselected)
+    }
+
+    private fun openPage(page: PhonePage) {
+        nav.open(page)
+        showNavigation()
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun goHome() {
+        if (nav.tab != PhoneTab.HOME) nav.select(PhoneTab.HOME)
+        showNavigation(scrollTop = true)
+    }
+
+    private fun openInbox() {
+        startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
+    }
+
+    private fun updateBannerSection(parent: LinearLayout) {
+        updateBanner = card(parent).apply { background = rounded(color(R.color.accent_container), 20) }
         updateBannerText = text(updateBanner, "", 16f, bold = true).apply { setTextColor(color(R.color.on_accent_container)) }
         installUpdate = button(updateBanner, getString(R.string.update_now), ButtonKind.PRIMARY, fill = true) {
             AppUpdater.downloadAndInstall(this)
@@ -746,12 +875,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun heroSection() {
-        hero = card()
+    private fun heroSection(parent: LinearLayout) {
+        hero = card(parent)
         val top = row(hero).apply { gravity = Gravity.CENTER_VERTICAL }
         heroBadge = badge(top, "", Tone.NEUTRAL, 36)
         heroTitle = text(top, "", 21f, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            accessibilityHeading()
         }
         heroText = text(hero, "", 15f).apply { setPadding(0, dp(8), 0, dp(12)) }
         startStop = button(hero, getString(R.string.start), ButtonKind.PRIMARY, fill = true) {
@@ -764,16 +894,28 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun attentionSection() {
-        attentionCard = card().apply { background = rounded(color(R.color.warn_container), 20) }
-        text(attentionCard, getString(R.string.attention_title), 17f, bold = true).setTextColor(color(R.color.on_warn_container))
+    private fun attentionSection(parent: LinearLayout) {
+        attentionCard = card(parent).apply { background = rounded(color(R.color.warn_container), 20) }
+        text(attentionCard, getString(R.string.attention_title), 17f, bold = true).apply {
+            setTextColor(color(R.color.on_warn_container))
+            accessibilityHeading()
+        }
         attentionItems = column().also { attentionCard.addView(it) }
     }
 
-    private fun connectSection() {
-        connectCard = disclosureCard()
-        connectBody = expander(connectCard, getString(R.string.connect_title), ScreenSection.PAIRING, large = true)
-        val body = connectBody.body
+    /** What the computer can read from this phone, at a glance; each row opens its page. */
+    private fun sharedSection(parent: LinearLayout) {
+        val group = group(parent, getString(R.string.shared_title))
+        sharedCodesRow = listRow(group, getString(R.string.codes_title)) { openPage(PhonePage.CODES) }
+        sharedNotificationsRow = listRow(group, getString(R.string.row_phone_notifications)) { openPage(PhonePage.PHONE_NOTIFICATIONS) }
+        sharedSmsRow = listRow(group, getString(R.string.row_sms)) { openPage(PhonePage.SMS) }
+    }
+
+    private fun connectSection(parent: LinearLayout) {
+        headline(parent, getString(R.string.connect_title))
+        pairCard = card(parent)
+        text(pairCard, getString(R.string.pair_title), 17f, bold = true).accessibilityHeading()
+        val body = pairCard
         text(body, getString(R.string.connect_step_copy))
         text(body, getString(R.string.connect_step_run))
         code(body, "tentacle pair '<link>'")
@@ -795,6 +937,11 @@ class MainActivity : Activity() {
                 .setPositiveButton(getString(R.string.regenerate)) { _, _ -> settings.regenerateToken(); refresh() }.show()
         }
         text(more, getString(R.string.privacy), 13f, secondary = true).setPadding(0, dp(10), 0, 0)
+
+        sectionLabel(parent, getString(R.string.ways_title))
+        text(parent, getString(R.string.ways_lan_note), 14f, secondary = true).setPadding(dp(4), 0, dp(4), dp(10))
+        tailnetSection(parent)
+        serverSection(parent)
     }
 
     private fun copyAllLinks() {
@@ -806,17 +953,9 @@ class MainActivity : Activity() {
             addresses, settings.port, publicPairingUrl(), settings.token, DeviceEnvironment.deviceName))
     }
 
-    private fun requestsSection() {
-        requestsCard = disclosureCard()
-        requestsBody = expander(requestsCard, getString(R.string.requests_title), ScreenSection.REQUESTS, large = true)
-        requestSummary = text(requestsCard, "", 13f, secondary = true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        // Keep the compact status directly below the header, even when the form is open.
-        requestsCard.removeView(requestSummary)
-        requestsCard.addView(requestSummary, 1)
-        val body = requestsBody.body
+    private fun requestsSection(parent: LinearLayout) {
+        headline(parent, getString(R.string.requests_title))
+        val body = card(parent)
         text(body, getString(R.string.requests_scope), 14f, secondary = true)
         requestText = EditText(this).apply {
             hint = getString(R.string.requests_hint)
@@ -847,7 +986,8 @@ class MainActivity : Activity() {
         }
         computerStatus = text(body, "", 14f).apply { setPadding(0, dp(12), 0, dp(4)) }
         requestServerNote = text(body, getString(R.string.requests_server_note), 13f, secondary = true)
-        requestsMore = expander(body, getString(R.string.requests_history), ScreenSection.REQUEST_HISTORY)
+        sectionLabel(parent, getString(R.string.requests_history))
+        requestHistory = column().also { parent.addView(it) }
         updateRequestInput()
         refreshRequests()
     }
@@ -894,7 +1034,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshRequests() {
-        if (!::requestsMore.isInitialized) return
+        if (!::requestHistory.isInitialized) return
         val now = System.currentTimeMillis()
         val lastPoll = requestStore.lastPolledMs
         val (pollText, pollTone) = when {
@@ -906,13 +1046,10 @@ class MainActivity : Activity() {
         computerStatus.setTextColor(statusColor(pollTone))
 
         val requests = requestStore.list()
-        val latest = requests.firstOrNull()
-        requestSummary.text = if (latest == null) getString(R.string.requests_empty)
-            else getString(R.string.requests_latest, getString(requestStatus(latest.status).first))
-        requestSummary.setTextColor(statusColor(latest?.let { requestStatus(it.status).second } ?: Tone.NEUTRAL))
-        requestsMore.body.removeAllViews()
-        requests.forEach { requestRow(requestsMore.body, it, now) }
-        if (requests.isEmpty()) text(requestsMore.body, getString(R.string.requests_empty), 13f, secondary = true)
+        requestHistory.removeAllViews()
+        requests.forEach { requestRow(requestHistory, it, now) }
+        if (requests.isEmpty()) text(requestHistory, getString(R.string.requests_empty), 14f, secondary = true)
+            .setPadding(dp(4), dp(4), dp(4), dp(4))
     }
 
     private fun requestStatus(status: String): Pair<Int, Tone> = when (status) {
@@ -934,8 +1071,8 @@ class MainActivity : Activity() {
 
     private fun requestRow(parent: LinearLayout, request: AppRequest, now: Long) {
         val box = column().apply {
-            background = rounded(color(R.color.bg), 14)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = getDrawable(R.drawable.bg_card)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         parent.addView(box, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1133,16 +1270,51 @@ class MainActivity : Activity() {
         checkCloudflare(settings.tunnelHost)
     }
 
-    private fun settingsSection() {
-        settingsCard = disclosureCard()
-        settingsBody = expander(settingsCard, getString(R.string.settings), ScreenSection.SETTINGS, large = true)
-        val body = settingsBody.body
-        notifySection(body)
-        codesSection(body)
-        phoneNotificationsSection(body)
-        smsSection(body)
-        text(body, getString(R.string.console_title), 16f, bold = true)
-        consoleUrlText = text(body, "", 13f, secondary = true)
+    private fun settingsSection(parent: LinearLayout) {
+        settingsTop = headline(parent, getString(R.string.settings))
+        val shared = group(parent, getString(R.string.shared_title))
+        codesRow = listRow(shared, getString(R.string.codes_title)) { openPage(PhonePage.CODES) }
+        phoneNotificationsRow = listRow(shared, getString(R.string.row_phone_notifications)) { openPage(PhonePage.PHONE_NOTIFICATIONS) }
+        smsRow = listRow(shared, getString(R.string.row_sms)) { openPage(PhonePage.SMS) }
+
+        val alerts = group(parent, getString(R.string.notify_section))
+        alertsRow = listRow(alerts, getString(R.string.row_alerts)) { openPage(PhonePage.ALERTS) }
+        alertHistoryRow = listRow(alerts, getString(R.string.row_alert_history)) { openInbox() }
+
+        val console = group(parent, getString(R.string.console_title))
+        consoleRow = listRow(console, getString(R.string.console_url)) { openPage(PhonePage.CONSOLE) }
+
+        val service = group(parent, getString(R.string.group_service))
+        portRow = listRow(service, getString(R.string.server_port), chevron = false) { changePort() }
+        boot = switchRow(service, getString(R.string.boot), null, settings.startOnBoot) { settings.startOnBoot = it }
+        switchRow(service, getString(R.string.keep_awake), getString(R.string.awake_help), settings.keepAwake) {
+            settings.keepAwake = it
+            if (ServerStatus.value.running) ServerService.start(this)
+        }
+
+        val general = group(parent, getString(R.string.group_general))
+        languageRow = listRow(general, getString(R.string.language), chevron = false) { chooseLanguage() }
+        listRow(general, getString(R.string.app_log)) { showAppLog() }
+
+        val about = group(parent, getString(R.string.group_about))
+        updateRow = listRow(about, getString(R.string.check_updates), chevron = false) { updateAction() }
+        listRow(about, getString(R.string.whats_new)) { showWhatsNew() }
+        updateSourceRow = listRow(about, getString(R.string.update_source)) { openPage(PhonePage.UPDATE_SOURCE) }
+        listRow(about, getString(R.string.about_this_app)) { startActivity(Intent(this, AboutActivity::class.java)) }
+        text(parent, getString(R.string.phone_identity, DeviceEnvironment.deviceName, BuildConfig.VERSION_NAME),
+            12f, secondary = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) }
+
+        // Detail pages: each keeps the controls it had, in one card under the page title.
+        notifySection(card(pageColumns.getValue(PhonePage.ALERTS)))
+        codesSection(card(pageColumns.getValue(PhonePage.CODES)))
+        phoneNotificationsSection(card(pageColumns.getValue(PhonePage.PHONE_NOTIFICATIONS)))
+        smsSection(card(pageColumns.getValue(PhonePage.SMS)))
+        consolePage(card(pageColumns.getValue(PhonePage.CONSOLE)))
+        updateSourcePage(card(pageColumns.getValue(PhonePage.UPDATE_SOURCE)))
+    }
+
+    private fun consolePage(body: LinearLayout) {
+        consoleUrlText = text(body, "", 14f, secondary = true)
         consoleUrlField = field(body, R.string.console_url, settings.consoleUrl, getString(R.string.console_url_hint))
         lastConsoleUrl = settings.consoleUrl
         updateConsoleUrlText()
@@ -1157,6 +1329,7 @@ class MainActivity : Activity() {
                 consoleUrlField.setText(normalized)
                 updateConsoleUrlText()
                 syncConsoleFace()
+                refresh()
             }
         }
         button(consoleActions, getString(R.string.clear), ButtonKind.OUTLINE, fill = true) {
@@ -1166,32 +1339,29 @@ class MainActivity : Activity() {
             consoleUrlField.error = null
             updateConsoleUrlText()
             syncConsoleFace()
+            refresh()
         }
-        val portRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL }
-        portText = text(portRow, "", 15f).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-        button(portRow, getString(R.string.change), ButtonKind.OUTLINE) { changePort() }
-        boot = switch(body, getString(R.string.boot), settings.startOnBoot) { settings.startOnBoot = it }
-        switch(body, getString(R.string.keep_awake), settings.keepAwake) {
-            settings.keepAwake = it
-            if (ServerStatus.value.running) ServerService.start(this)
-        }
-        text(body, getString(R.string.awake_help), 13f, secondary = true)
-        val languageRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
-        text(languageRow, getString(R.string.language), 15f).layoutParams =
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        button(languageRow, languageLabel(), ButtonKind.OUTLINE) { chooseLanguage() }
-        val logRow = row(body).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
-        text(logRow, getString(R.string.app_log), 15f).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        button(logRow, getString(R.string.view), ButtonKind.OUTLINE) { showAppLog() }
-        button(logRow, getString(R.string.clear), ButtonKind.OUTLINE) { confirmClearAppLog() }
-            .also { (it.layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) }
+    }
+
+    private fun updateSourcePage(body: LinearLayout) {
         updateSourceField = field(body, R.string.update_source, settings.updateSource, getString(R.string.update_source_hint))
         button(body, getString(R.string.save_update_source), ButtonKind.TONAL, fill = true) {
             settings.updateSource = updateSourceField.text.toString().trim()
             AppUpdater.check(this, manual = true)
+            refresh()
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(10) }
+    }
+
+    private fun updateAction() {
+        when (AppUpdater.state) {
+            is UpdateState.Available -> AppUpdater.downloadAndInstall(this)
+            is UpdateState.PermissionRequired -> {
+                if (packageManager.canRequestPackageInstalls()) AppUpdater.downloadAndInstall(this)
+                else AppUpdater.openUnknownSources(this)
+            }
+            UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
+            else -> AppUpdater.check(this, manual = true)
+        }
     }
 
     private fun syncConsoleSettings() {
@@ -1209,7 +1379,6 @@ class MainActivity : Activity() {
     }
 
     private fun notifySection(body: LinearLayout) {
-        text(body, getString(R.string.notify_section), 16f, bold = true)
         text(body, getString(R.string.notify_normal_always), bold = true)
         text(body, getString(R.string.notify_normal_help), 13f, secondary = true)
         urgentSwitch = switch(body, getString(R.string.notify_allow_ring), settings.urgentAllowed) { enabled ->
@@ -1321,6 +1490,7 @@ class MainActivity : Activity() {
 
     private fun refreshNotify() {
         if (!::notifyHelp.isInitialized) return
+        refreshShared()
         val permissions = dev.tentacle.notify.PhoneNotifications.permissions(this)
         updating = true
         urgentSwitch.isChecked = settings.urgentAllowed
@@ -1506,6 +1676,7 @@ class MainActivity : Activity() {
 
     private fun refreshPhoneNotifications() {
         if (!::phoneNotificationsStatus.isInitialized) return
+        refreshShared()
         val enabled = settings.phoneNotificationsEnabled
         val access = notificationCodeAccess()
         phoneNotificationsStatus.setText(when {
@@ -1590,6 +1761,7 @@ class MainActivity : Activity() {
 
     private fun refreshSms() {
         if (!::smsStatus.isInitialized) return
+        refreshShared()
         val enabled = settings.smsEnabled
         val access = smsReadAccess()
         smsStatus.setText(when {
@@ -1654,6 +1826,7 @@ class MainActivity : Activity() {
 
     private fun refreshCodes() {
         if (!::codesStatus.isInitialized) return
+        refreshShared()
         val enabled = settings.codesEnabled
         val smsAccess = smsCodeAccess()
         val latest = dev.tentacle.codes.CodeStores.get(this).latest()
@@ -1675,34 +1848,10 @@ class MainActivity : Activity() {
         updating = false
     }
 
-    private fun footerSection() {
-        val footer = column().apply {
-            setPadding(dp(4), dp(4), 0, 0)
-            content.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        updateStatusText = text(footer, "", 13f, secondary = true)
-        val actions = buttonRow(footer)
-        button(actions, getString(R.string.whats_new), ButtonKind.OUTLINE, fill = true) { showWhatsNew() }
-        checkUpdates = button(actions, getString(R.string.check_updates), ButtonKind.OUTLINE, fill = true) {
-            when (AppUpdater.state) {
-                is UpdateState.Available -> AppUpdater.downloadAndInstall(this)
-                is UpdateState.PermissionRequired -> {
-                    if (packageManager.canRequestPackageInstalls()) AppUpdater.downloadAndInstall(this)
-                    else AppUpdater.openUnknownSources(this)
-                }
-                UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
-                else -> AppUpdater.check(this, manual = true)
-            }
-        }
-        button(footer, getString(R.string.about_this_app), ButtonKind.OUTLINE, fill = true) {
-            startActivity(Intent(this, AboutActivity::class.java))
-        }
-    }
-
     // ---------------------------------------------------------------- state
 
     private fun refresh(state: ServerStatus.State = ServerStatus.value) {
-        if (!::updateStatusText.isInitialized) return
+        if (!::updateRow.isInitialized) return
         val tailnet = TailnetStatus.value
         val tunnel = TunnelStatus.value
         // Only worth saying while the server is off: then the computer cannot see new requests.
@@ -1764,13 +1913,25 @@ class MainActivity : Activity() {
         refreshPhoneNotifications()
         refreshSms()
         val unviewed = dev.tentacle.notify.PhoneNotifications.history(this).snapshot().current.size
-        phoneTopBar.setIdentity(getString(R.string.this_phone),
-            getString(if (state.running) R.string.face_phone_running else R.string.face_phone_stopped, Build.MODEL), state.running)
+        val pill = getString(when {
+            state.running -> R.string.pill_running
+            state.error != null -> R.string.pill_failed
+            else -> R.string.pill_stopped
+        })
+        phoneTopBar.setStatus(pill, when (tone) {
+            Tone.GOOD -> FaceTopBar.Tone.GOOD
+            Tone.WARN -> FaceTopBar.Tone.WARN
+            Tone.BAD -> FaceTopBar.Tone.BAD
+            else -> FaceTopBar.Tone.OFF
+        }, getString(R.string.pill_description, pill)) { goHome() }
         phoneTopBar.setAlerts(if (unviewed > 0) getString(R.string.notify_inbox_new, unviewed)
-            else getString(R.string.notify_inbox), unviewed > 0) {
-            startActivity(Intent(this, dev.tentacle.notify.NotificationHistoryActivity::class.java))
-        }
-        portText.text = getString(R.string.port_value, settings.port)
+            else getString(R.string.notify_inbox), unviewed > 0) { openInbox() }
+        alertHistoryRow.value.text = if (unviewed > 0) getString(R.string.value_new, unviewed) else ""
+        alertHistoryRow.value.setTextColor(statusColor(if (unviewed > 0) Tone.BUSY else Tone.NEUTRAL))
+        portRow.value.text = settings.port.toString()
+        languageRow.value.text = languageLabel()
+        consoleRow.value.text = consoleHost() ?: getString(R.string.console_not_set)
+        refreshShared()
         refreshNotify()
         updating = true
         boot.isChecked = settings.startOnBoot
@@ -1809,6 +1970,8 @@ class MainActivity : Activity() {
             }
         }
         attentionCard.visibility = if (attentionItems.childCount > 0) View.VISIBLE else View.GONE
+        // Seen from any other tab, Home carries a dot while something needs fixing.
+        refreshHomeDot()
     }
 
     private fun refreshPairs(addresses: List<Pairing.Address>, tailnet: TailnetStatus.State) {
@@ -1899,10 +2062,10 @@ class MainActivity : Activity() {
         val needsPermission = updateState is UpdateState.PermissionRequired && !packageManager.canRequestPackageInstalls()
         allowUpdates.visibility = if (needsPermission) View.VISIBLE else View.GONE
         installUpdate.visibility = if (needsPermission) View.GONE else View.VISIBLE
-        updateStatusText.text = getString(R.string.version, BuildConfig.VERSION_NAME) + " · " + AppUpdater.stateText(this)
-        // Without an update source there is nothing to check.
-        checkUpdates.visibility = if (settings.updateSource.isBlank()) View.GONE else View.VISIBLE
-        checkUpdates.text = when (updateState) {
+        updateRow.subtitle(getString(R.string.version, BuildConfig.VERSION_NAME) + " · " + AppUpdater.stateText(this))
+        // Without an update source there is nothing to check: the row only states the version.
+        val canCheck = settings.updateSource.isNotBlank()
+        updateRow.title.text = if (!canCheck) getString(R.string.version, BuildConfig.VERSION_NAME) else when (updateState) {
             UpdateState.Checking -> getString(R.string.update_checking)
             is UpdateState.Available -> getString(R.string.update_now_version, updateState.release.version)
             is UpdateState.Downloading -> updateState.percent?.let { getString(R.string.update_downloading_percent, it) }
@@ -1912,11 +2075,13 @@ class MainActivity : Activity() {
             is UpdateState.Installing -> getString(R.string.update_installing)
             else -> getString(R.string.check_updates)
         }
-        styleButton(checkUpdates, if (updateState is UpdateState.Available || updateState is UpdateState.PermissionRequired ||
-            updateState is UpdateState.Downloading || updateState is UpdateState.Installing) ButtonKind.PRIMARY else ButtonKind.OUTLINE)
-        checkUpdates.isEnabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading &&
-            updateState !is UpdateState.Installing
-        checkUpdates.alpha = if (checkUpdates.isEnabled) 1f else 0.5f
+        val actionable = updateState is UpdateState.Available || updateState is UpdateState.PermissionRequired
+        updateRow.title.setTextColor(color(if (actionable) R.color.accent else R.color.text_primary))
+        updateRow.view.isEnabled = canCheck && updateState !is UpdateState.Checking &&
+            updateState !is UpdateState.Downloading && updateState !is UpdateState.Installing
+        updateRow.view.alpha = if (updateRow.view.isEnabled || !canCheck) 1f else 0.6f
+        if (!canCheck) updateRow.subtitle(AppUpdater.stateText(this))
+        updateSourceRow.value.text = sourceLabel(settings.updateSource) ?: getString(R.string.console_not_set)
     }
 
     private fun maybeShowUpdatePrompt() {
@@ -2231,6 +2396,7 @@ class MainActivity : Activity() {
             .setTitle(R.string.app_log)
             .setView(logScroll)
             .setNegativeButton(R.string.close, null)
+            .setNeutralButton(R.string.clear) { _, _ -> confirmClearAppLog() }
             .setPositiveButton(R.string.copy) { _, _ -> copy(getString(R.string.app_log), value) }
             .show()
     }
@@ -2275,10 +2441,144 @@ class MainActivity : Activity() {
         it.equals("Xiaomi", true) || it.equals("Redmi", true) || it.equals("POCO", true)
     }
 
+    /** Home's and Settings' summary of what the computer may read, plus the alert levels allowed. */
+    private fun refreshShared() {
+        if (!::alertsRow.isInitialized || !::sharedSmsRow.isInitialized) return
+        fun state(enabled: Boolean, access: Boolean): Pair<String, Tone> = when {
+            !enabled -> getString(R.string.value_off) to Tone.NEUTRAL
+            !access -> getString(R.string.value_needs_permission) to Tone.WARN
+            else -> getString(R.string.value_on) to Tone.GOOD
+        }
+        val codes = state(settings.codesEnabled, smsCodeAccess())
+        val notifications = state(settings.phoneNotificationsEnabled, notificationCodeAccess())
+        val sms = state(settings.smsEnabled, smsReadAccess())
+        listOf(sharedCodesRow to codes, codesRow to codes, sharedNotificationsRow to notifications,
+            phoneNotificationsRow to notifications, sharedSmsRow to sms, smsRow to sms).forEach { (row, value) ->
+            row.value.text = value.first
+            row.value.setTextColor(statusColor(value.second))
+        }
+        val permissions = dev.tentacle.notify.PhoneNotifications.permissions(this)
+        val levels = buildList {
+            add(getString(R.string.level_normal))
+            if (settings.urgentAllowed) add(getString(R.string.level_ring))
+            if (settings.forcedAllowed) add(getString(R.string.level_forced))
+        }.joinToString(getString(R.string.list_separator))
+        val blocked = !permissions.notificationsAllowed || !permissions.normalChannelAllowed
+        alertsRow.value.text = if (blocked) getString(R.string.value_needs_permission) else levels
+        alertsRow.value.setTextColor(statusColor(if (blocked) Tone.WARN else Tone.NEUTRAL))
+    }
+
+    private fun consoleHost(): String? = settings.consoleUrl.takeIf { it.isNotEmpty() }?.let {
+        Uri.parse(it).host ?: it
+    }
+
+    private fun sourceLabel(source: String): String? = source.takeIf { it.isNotBlank() }?.let {
+        if ("://" in it) Uri.parse(it).host ?: it else it
+    }
+
     // ---------------------------------------------------------------- widgets
 
+    /** A settings-style list row: title (and optional subtitle) with a value and a chevron. */
+    private inner class ListRow(val view: LinearLayout, val title: TextView, private val sub: TextView, val value: TextView) {
+        fun subtitle(text: String?) {
+            sub.text = text.orEmpty()
+            sub.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** A titled group of rows in one rounded card, like a phone's own settings app. */
+    private fun group(parent: LinearLayout, title: String): LinearLayout {
+        sectionLabel(parent, title)
+        return column().apply {
+            background = getDrawable(R.drawable.bg_card)
+            clipToOutline = true
+            parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(12) })
+        }
+    }
+
+    private fun groupItem(group: LinearLayout): LinearLayout {
+        if (group.childCount > 0) group.addView(View(this).apply { setBackgroundColor(color(R.color.outline)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = dp(16) })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(16), dp(10), dp(12), dp(10))
+            group.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun listRow(group: LinearLayout, title: String, subtitle: String? = null, chevron: Boolean = true,
+                        onClick: () -> Unit): ListRow {
+        val line = groupItem(group).apply {
+            background = getDrawable(R.drawable.bg_row)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val texts = column()
+        line.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val titleView = text(texts, title, 16f).apply { setPadding(0, 0, 0, 0) }
+        val sub = text(texts, subtitle.orEmpty(), 13f, secondary = true).apply {
+            setPadding(0, dp(2), 0, 0)
+            visibility = if (subtitle.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+        val value = text(line, "", 14f, secondary = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(170)
+            gravity = Gravity.END
+            (layoutParams as LinearLayout.LayoutParams).marginStart = dp(12)
+        }
+        if (chevron) line.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            drawable.mutate().setTint(color(R.color.off))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(4) })
+        else value.setPadding(0, 0, dp(4), 0)
+        return ListRow(line, titleView, sub, value)
+    }
+
+    /** A list row whose whole width toggles its switch. */
+    private fun switchRow(group: LinearLayout, title: String, subtitle: String?, checked: Boolean,
+                          action: (Boolean) -> Unit): Switch {
+        val line = groupItem(group).apply { background = getDrawable(R.drawable.bg_row) }
+        val texts = column()
+        line.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        text(texts, title, 16f).setPadding(0, 0, 0, 0)
+        if (subtitle != null) text(texts, subtitle, 13f, secondary = true).setPadding(0, dp(2), 0, 0)
+        val toggle = Switch(this).apply {
+            isChecked = checked
+            contentDescription = title
+            setOnCheckedChangeListener { _, value -> if (!updating) action(value) }
+        }
+        line.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = dp(12) })
+        line.setOnClickListener { toggle.toggle() }
+        line.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        return toggle
+    }
+
+    /** A tab's title at the top of its page. */
+    private fun headline(parent: LinearLayout, value: String): TextView = text(parent, value, 24f, bold = true).apply {
+        setPadding(dp(4), dp(4), dp(4), dp(12))
+        accessibilityHeading()
+    }
+
+    /** A small label over a group of cards or rows. */
+    private fun sectionLabel(parent: LinearLayout, value: String): TextView = text(parent, value, 14f, bold = true).apply {
+        setTextColor(color(R.color.text_secondary))
+        setPadding(dp(4), dp(8), dp(4), dp(6))
+        accessibilityHeading()
+    }
+
+    private fun View.accessibilityHeading() {
+        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+
     /** A collapsible block: a 48dp header row with a chevron, and a body shown on demand. */
-    private inner class Expander(parent: LinearLayout, private val title: String, private val section: ScreenSection, large: Boolean) {
+    private inner class Expander(parent: LinearLayout, private val title: String, private val section: ScreenSection) {
         val header: TextView = TextView(this@MainActivity)
         val body: LinearLayout = column()
         var open: Boolean
@@ -2297,9 +2597,9 @@ class MainActivity : Activity() {
         init {
             header.apply {
                 setTextAppearance(android.R.style.TextAppearance_DeviceDefault)
-                textSize = if (large) 18f else 15f
+                textSize = 15f
                 setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
-                setTextColor(if (large) color(R.color.text_primary) else color(R.color.accent))
+                setTextColor(color(R.color.accent))
                 gravity = Gravity.CENTER_VERTICAL
                 minHeight = dp(48)
                 background = getDrawable(R.drawable.bg_row)
@@ -2308,37 +2608,43 @@ class MainActivity : Activity() {
                 setOnClickListener { this@Expander.open = !this@Expander.open }
             }
             parent.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = if (large) 0 else dp(4) })
+                .apply { topMargin = dp(4) })
             parent.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             this.open = screenSections.isOpen(section)
         }
     }
 
-    private fun expander(parent: LinearLayout, title: String, section: ScreenSection, large: Boolean = false) =
-        Expander(parent, title, section, large)
+    private fun expander(parent: LinearLayout, title: String, section: ScreenSection) =
+        Expander(parent, title, section)
 
-    private fun card(parent: LinearLayout = content): LinearLayout = column().apply {
+    private fun card(parent: LinearLayout): LinearLayout = column().apply {
         background = getDrawable(R.drawable.bg_card)
         setPadding(dp(18), dp(16), dp(18), dp(16))
         parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(12) })
     }
 
-    private fun disclosureCard(): LinearLayout = card().apply { setPadding(dp(18), dp(4), dp(18), dp(8)) }
-
+    /** Shows the page that holds [target] and scrolls it into view once laid out. */
     private fun scrollToCard(target: View) {
-        if (target == tailnetCard || target == serverCard) connectionsBody.open = true
-        // Expanding changes descendant positions; wait until layout has measured them.
-        content.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+        val owner = allScrolls().firstOrNull { isDescendant(it, target) } ?: return
+        tabScrolls.entries.firstOrNull { it.value === owner }?.let { (tab, _) ->
+            nav.select(tab)
+            if (nav.page != null) nav.select(tab) // a second select returns the tab to its root
+        }
+        pageScrolls.entries.firstOrNull { it.value === owner }?.let { (page, _) -> nav.open(page) }
+        showNavigation()
+        val column = owner.getChildAt(0) as ViewGroup
+        // Switching pages and expanding change positions; wait until layout has measured them.
+        column.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
-                content.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                column.viewTreeObserver.removeOnGlobalLayoutListener(this)
                 val bounds = Rect()
                 target.getDrawingRect(bounds)
-                content.offsetDescendantRectToMyCoords(target, bounds)
-                scroll.smoothScrollTo(0, bounds.top - dp(8))
+                column.offsetDescendantRectToMyCoords(target, bounds)
+                owner.smoothScrollTo(0, bounds.top - dp(8))
             }
         })
-        content.requestLayout()
+        column.requestLayout()
     }
 
     private fun cardSwitch(parent: LinearLayout, title: String, checked: Boolean, action: (Boolean) -> Unit): Switch =
@@ -2554,6 +2860,9 @@ class MainActivity : Activity() {
         const val SMS_READ_PERMISSION_REQUEST = 4
         const val REQUEST_DRAFT_STATE = "request_draft"
         const val SECTIONS_STATE = "screen_sections"
+        const val NAV_STATE = "phone_navigation"
+        const val SCROLL_STATE = "phone_scroll_positions"
+        const val MAX_CONTENT_DP = 640
         const val EXTRA_SHOW_UPDATE = "show_update"
         const val REQUEST_REFRESH_MS = 10_000L
     }

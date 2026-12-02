@@ -97,7 +97,7 @@ class ConsoleFace(
         configuredUrl = settings.consoleUrl
         view.setBackgroundColor(consoleBackground())
         placeholder.setBackgroundColor(consoleBackground())
-        topBar.setIdentity(getString(R.string.face_computer), getString(R.string.face_connecting), false)
+        showPlaceholderBar(getString(R.string.face_connecting))
         placeholder.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
         placeholderBody.addView(ConsoleSkeleton(activity), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -298,6 +298,12 @@ class ConsoleFace(
         historyChanged()
     }
 
+    /** The native stand-in for the web console's bar until the page has painted. */
+    private fun showPlaceholderBar(status: String) {
+        topBar.setName(getString(R.string.face_computer))
+        topBar.setStatus(status, FaceTopBar.Tone.OFF, status)
+    }
+
     private fun showLoading() {
         loadGeneration++
         committed = false
@@ -310,7 +316,7 @@ class ConsoleFace(
         placeholder.visibility = View.VISIBLE
         setPageInteractive(false)
         panel.visibility = View.GONE
-        topBar.setIdentity(getString(R.string.face_computer), getString(R.string.face_connecting), false)
+        showPlaceholderBar(getString(R.string.face_connecting))
     }
 
     private fun revealPage() {
@@ -355,8 +361,7 @@ class ConsoleFace(
         panel.visibility = View.VISIBLE
         panel.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = if (error) dp(270) else 0 }
-        topBar.setIdentity(getString(R.string.face_computer),
-            getString(if (error) R.string.face_console_unreachable else R.string.face_connecting), false)
+        showPlaceholderBar(getString(if (error) R.string.face_pill_unreachable else R.string.face_connecting))
     }
 
     private fun loadPage(url: String) {

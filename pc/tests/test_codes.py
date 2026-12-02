@@ -118,7 +118,7 @@ class CodeRelayTests(unittest.TestCase):
         self.assertEqual((code, output), (2, ""))
         self.assertEqual(
             error,
-            "Code relay is off in the app (Settings → Relay verification codes)\n",
+            "Code relay is off in the app (Settings → Verification codes)\n",
         )
 
     def test_long_poll_cycles_are_capped_and_advance_past_unmatched(self) -> None:

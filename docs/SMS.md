@@ -18,7 +18,7 @@ messages and messages whose notification was dismissed or never shown.
 
 ## Phone side
 
-Turn on **Settings → Share SMS with the computer** (把短信共享给电脑), accept the
+Turn on **Settings → Text messages → Share SMS with the computer** (设置 → 短信 → 把短信共享给电脑), accept the
 warning and allow Android's SMS permission (`READ_SMS`). The permission is only
 requested after the switch is turned on. While the switch is on but the
 permission is missing, the main screen shows a **Needs attention** item and the

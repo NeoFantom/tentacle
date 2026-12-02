@@ -2,7 +2,7 @@
 
 Tentacle provides three levels: **Normal alert**, **Ring alert**, and **Forced
 alert** (普通提醒 / 响铃提醒 / 强制提醒). Normal is the default. The phone owner
-must enable ring and forced separately in **Settings → Alerts**. Enabling a
+must enable ring and forced separately in **Settings → Alerts from the computer**. Enabling a
 level does not authorize agents to use it for unrelated events.
 
 ## Phone API
@@ -72,7 +72,7 @@ without changing `timeout`. Turning forced off deliberately records
 **Normal alert — always on** uses the system notification sound/vibration
 settings. Tap opens the notification inbox and acknowledges; swipe dismisses.
 
-The main screen's **Notifications** button opens the same inbox. It keeps the
+The bell in the phone face's top bar (and **Settings → Alert history**) opens the same inbox. It keeps the
 latest 200 successfully displayed computer notifications in app-private storage
 across restarts. Each entry shows the full title and text, receipt time and
 alert level. All unviewed notifications and the tapped notification form the
@@ -87,7 +87,7 @@ of the unchanged process-memory API status/idempotency records.
 Normal and ring alerts have their own notification group, separate from the
 server notification; tapping its silent summary opens the inbox without
 acknowledging any alert, and the summary disappears when no grouped alerts remain.
-The main-screen button shows the unviewed entry count and refreshes on resume.
+The bell carries a dot and announces the unviewed entry count; it refreshes on resume.
 
 **Allow ring alerts** defaults off and retains the `urgent_allowed` preference
 key. **Ring style** (`ring_style`) is **Vibrate and sound** (`both`, default),

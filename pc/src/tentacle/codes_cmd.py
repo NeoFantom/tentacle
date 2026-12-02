@@ -54,7 +54,7 @@ def _run(args, cfg) -> int:
         client = PhoneClient(cfg.phone, cfg.data_dir)
         initial = client.codes(wait=0)
         if not initial["enabled"]:
-            print("Code relay is off in the app (Settings → Relay verification codes)",
+            print("Code relay is off in the app (Settings → Verification codes)",
                   file=sys.stderr)
             return 2
 
@@ -87,7 +87,7 @@ def _run(args, cfg) -> int:
             poll_started = time.monotonic()
             payload = client.codes(since_ms=cursor, wait=wait)
             if not payload["enabled"]:
-                print("Code relay is off in the app (Settings → Relay verification codes)",
+                print("Code relay is off in the app (Settings → Verification codes)",
                       file=sys.stderr)
                 return 2
             available = payload["codes"]

@@ -97,7 +97,7 @@ When relay is disabled, the endpoint returns immediately:
 
 ## Enabling on Android
 
-In Tentacle, open the **Settings** card, turn on **Relay verification codes to
+In Tentacle, open **Settings → Verification codes**, turn on **Relay verification codes to
 the computer**, accept the warning, and grant the SMS permission. Capture works
 independently of the file server, but the server must be running for the
 computer to retrieve codes. The main screen shows **Waiting for codes** only
@@ -140,8 +140,8 @@ even when the overall `--wait` is longer.
 
 Without `--json`, successful output is the code alone. `--json` returns the
 matching code object. A timeout exits 1 with a short message on standard error.
-Disabled relay exits 2 with `Code relay is off in the app (Settings → Relay
-verification codes)`.
+Disabled relay exits 2 with `Code relay is off in the app (Settings → Verification
+codes)`.
 
 Anyone who has the phone token and network access to the server can read
 retained codes for ten minutes. Protect the token and transport, and leave relay

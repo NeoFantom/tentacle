@@ -153,8 +153,8 @@ interrupted.
 ## Verification codes
 
 Tentacle can relay login and verification codes from the phone to a paired
-computer. The feature is off by default. Open the app’s **Settings** card, turn
-on **Relay verification codes to the computer**, accept the warning, and grant
+computer. The feature is off by default. Open the app’s **Settings → Verification
+codes**, turn on **Relay verification codes to the computer**, accept the warning, and grant
 the SMS permission. The app shows **Waiting for codes** only after that
 permission is granted. Keep the file server running so the computer can connect.
 
@@ -221,8 +221,8 @@ retention and privacy contract.
 
 ## SMS on the phone
 
-SMS sharing is off by default. In the app, turn on **Settings → Share SMS with
-the computer** and allow reading SMS. The computer then reads the phone's own
+SMS sharing is off by default. In the app, turn on **Settings → Text messages → Share SMS
+with the computer** and allow reading SMS. The computer then reads the phone's own
 message store live, so it also finds messages that arrived earlier, such as a
 filing code you missed. Nothing is copied on the phone, and turning the switch
 off stops access immediately.
@@ -271,7 +271,7 @@ Use `tentacle notify 'The task finished'` for a **Normal alert**. Add
 `--level ring` for a **Ring alert** only when the owner asked to be alerted for
 that event. Add `--level forced` for a **Forced alert** only when the owner
 explicitly asked to be woken or forced for that event. The phone's **Settings →
-Alerts** has separate off-by-default switches for ring and forced. Ring offers
+Alerts from the computer** has separate off-by-default switches for ring and forced. Ring offers
 sound/vibration choices and stops after acknowledgement or two minutes. Forced
 sets the chosen alarm volume, requires a correct general-knowledge answer to
 acknowledge, and stops sound at its configurable 5–30 minute cap. The previous
@@ -520,7 +520,7 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 
 ### 验证码
 
-验证码转发默认关闭。在应用的 **Settings** 中开启 **Relay verification codes to the computer**，确认警告并授予短信权限；只有短信权限已授予时，状态才会显示 **Waiting for codes**。如果权限被拒绝或受限，请打开应用信息授予权限。安卓 13 及以上的侧载应用可能要先在 **应用信息 → ⋮ → 允许受限设置** 中放行；小米、Redmi 和 POCO 还可能需要在 **应用信息 → 权限 → 通知类短信 → 允许** 中单独授权。
+验证码转发默认关闭。在应用的 **设置 → 验证码转发** 中开启 **将验证码转发给电脑**，确认警告并授予短信权限；只有短信权限已授予时，状态才会显示 **Waiting for codes**。如果权限被拒绝或受限，请打开应用信息授予权限。安卓 13 及以上的侧载应用可能要先在 **应用信息 → ⋮ → 允许受限设置** 中放行；小米、Redmi 和 POCO 还可能需要在 **应用信息 → 权限 → 通知类短信 → 允许** 中单独授权。
 
 **Also read codes from app notifications** 是可选的补充来源。安卓 15 及以上会向普通通知监听器隐藏其他应用通知中的一次性验证码，因此它主要适用于安卓 14 及以下，或通过应用内消息发送的验证码。开启通知读取时，侧载应用也可能需要先允许受限设置。电脑端使用 `tentacle code --from '<品牌>' --wait 120` 等待验证码；如验证码可能已提前到达，可加 `--since 30s` 或 `--since 2m`。验证码只在手机内存保留十分钟，支付、购买、转账和提现消息永不转发。
 

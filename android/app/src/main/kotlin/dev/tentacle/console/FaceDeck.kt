@@ -132,6 +132,8 @@ internal class FaceDeck(context: Context, private val changed: () -> Unit) : Fra
     fun setPhone(view: View) { phone.addView(view, faceParams()) }
     fun setConsole(view: View) { console.addView(view, faceParams()) }
     var prepareConsole: () -> Unit = {}
+    /** Called with whether the on-screen keyboard currently takes the bottom of the window. */
+    var imeChanged: (Boolean) -> Unit = {}
 
     fun toggle() {
         if (!springs.targetConsole) prepareConsole()
@@ -232,7 +234,9 @@ internal class FaceDeck(context: Context, private val changed: () -> Unit) : Fra
         ball.translationY = (card.top + geometry.ballY - ball.top - ball.height / 2.0).toFloat()
         ball.scaleX = geometry.ballScale.toFloat()
         ball.scaleY = geometry.ballScale.toFloat()
-        ball.render(springs.ball.x, springs.pop.x)
+        // At rest the ball shows the face you are on (phone hemisphere over the phone face,
+        // the computer's over the console); the spring motion itself is unchanged.
+        ball.render(springs.ball.x + 180.0, springs.pop.x)
         ball.contentDescription = context.getString(if (springs.targetConsole) R.string.flip_to_phone else R.string.flip_to_console)
     }
 
@@ -251,10 +255,13 @@ internal class FaceDeck(context: Context, private val changed: () -> Unit) : Fra
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
             setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            imeChanged(insets.isVisible(WindowInsets.Type.ime()))
         } else {
             @Suppress("DEPRECATION")
             setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                 insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            @Suppress("DEPRECATION")
+            imeChanged(insets.systemWindowInsetBottom > resources.displayMetrics.heightPixels / 5)
         }
         return insets
     }

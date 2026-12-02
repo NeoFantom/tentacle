@@ -84,10 +84,11 @@
       "toolCall": "1 tool call: {names}",
       "thisComputer": "This computer",
       "more": "More",
-      "abSessions": "{n} sessions running",
-      "abSessionsOne": "1 session running",
-      "abNoSessions": "No sessions running",
-      "abOffline": "Computer offline",
+      "abSessions": "{n} sessions",
+      "abSessionsOne": "1 session",
+      "abNoSessions": "No sessions",
+      "abOffline": "Offline",
+      "abPillAria": "{s}. Open the session list",
       "thisPhone": "This phone",
       "phoneRunning": "Running",
       "phoneStopped": "Stopped",
@@ -154,7 +155,7 @@
       "collapseAllTitle": "Collapse all replies",
       "loadEarlier": "Load 20 earlier turns",
       "emptyWide": "Choose an active session on the left.",
-      "emptyNarrow": "Tap Select session in the top left, then choose an active session.",
+      "emptyNarrow": "Tap the sessions button in the top left, then choose an active session.",
       "newMessages": "New messages ↓",
       "addAttachmentTitle": "Add an image or file; you can also paste or drop one",
       "addAttachmentAria": "Add an image or file",
@@ -261,10 +262,11 @@
       "toolCall": "1 个工具调用：{names}",
       "thisComputer": "这台电脑",
       "more": "更多",
-      "abSessions": "{n} 个会话在跑",
-      "abSessionsOne": "1 个会话在跑",
-      "abNoSessions": "没有会话在跑",
-      "abOffline": "电脑不在线",
+      "abSessions": "{n} 个会话",
+      "abSessionsOne": "1 个会话",
+      "abNoSessions": "没有会话",
+      "abOffline": "电脑离线",
+      "abPillAria": "{s}，打开会话列表",
       "thisPhone": "这台手机",
       "phoneRunning": "运行中",
       "phoneStopped": "已停止",
@@ -331,7 +333,7 @@
       "collapseAllTitle": "收起所有回复",
       "loadEarlier": "加载更早的 20 轮",
       "emptyWide": "在左侧选择一个正在运行的会话。",
-      "emptyNarrow": "点左上角“选择会话”，再选择一个正在运行的会话。",
+      "emptyNarrow": "点左上角的会话按钮，再选择一个正在运行的会话。",
       "newMessages": "有新消息 ↓",
       "addAttachmentTitle": "添加图片或文件（也可粘贴或拖入）",
       "addAttachmentAria": "添加图片或文件",
@@ -549,12 +551,16 @@
   function lastActive(s) { return Math.max(s.statusAt || 0, s.lastTs ? Date.parse(s.lastTs) : 0); }
   function shortCwd(c) { return (c || "").replace(/^(?:\/(?:home|Users)\/[^/]+|\/root)(?=\/|$)/, "~"); }
   function sessTitle(s) { return s.title || s.name || shortCwd(s.cwd); }
-  // In-app top bar (same layout as the phone face's): computer name, status, sessions and more.
+  // In-app top bar (same skeleton as the phone face's): one pill says how many sessions there are
+  // and opens their list; the computer's name sits right of the app's flip ball.
   function renderAppBar() {
     if (!phone) return;
     const n = S.sessions.length;
-    $("#ab-dot").classList.toggle("on", S.agentOnline);
-    $("#ab-status").textContent = !S.agentOnline ? t("abOffline") : n === 1 ? t("abSessionsOne") : n ? t("abSessions", { n }) : t("abNoSessions");
+    const text = !S.agentOnline ? t("abOffline") : n === 1 ? t("abSessionsOne") : n ? t("abSessions", { n }) : t("abNoSessions");
+    const pill = $("#ab-sessions");
+    $("#ab-status").textContent = text;
+    pill.classList.toggle("off", !S.agentOnline);
+    pill.setAttribute("aria-label", t("abPillAria", { s: text }));
   }
   function renderSessions() {
     renderAppBar();

@@ -2,8 +2,7 @@ package dev.tentacle
 
 /** Stable keys for restoring disclosure state independently of translated titles. */
 enum class ScreenSection {
-    PAIRING, PAIRING_DETAILS, REQUESTS, REQUEST_HISTORY, CONNECTIONS,
-    TAILNET_ADVANCED, SERVER_SETUP, SERVER_KEYS, SETTINGS,
+    PAIRING_DETAILS, TAILNET_ADVANCED, SERVER_SETUP, SERVER_KEYS,
 }
 
 class ScreenSections(saved: Collection<String>? = null) {

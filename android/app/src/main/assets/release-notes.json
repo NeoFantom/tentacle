@@ -1,6 +1,19 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "The phone side now works like a normal app: Home shows whether everything is working and what you share, and Connect, Improve and Settings each have their own tab at the bottom.",
+        "Settings is a tidy list: each row shows its current value and opens its own page.",
+        "Both sides' top bars are simpler: tap the pill at the top left for the status or the session list, the name sits next to the ball, and the ball now shows which side you are on."
+      ],
+      "zh": [
+        "手机这一面改成了常见 App 的样子：首页一眼看清是否正常、共享了什么；连接、改进、设置各占底部一个标签。",
+        "设置改成整齐的列表：每一行显示当前值，点进去是单独的页面。",
+        "两面的顶栏更简洁：点左上角的胶囊看状态或会话列表，名字紧挨着小球，小球现在显示的是你当前所在的那一面。"
+      ]
+    },
+    {
       "version": "0.13.0",
       "en": [
         "Tap the ball at the top to turn the screen over between this phone and your computer's console: a 3D flip that lands on the live screen on the other side.",

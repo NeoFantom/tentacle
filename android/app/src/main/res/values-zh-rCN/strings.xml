@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">阿米巴触手</string>
     <string name="tagline">让电脑读取这台手机上的文件。</string>
-    <string name="this_phone">这台手机</string>
     <string name="phone_identity">%1$s · 阿米巴触手 %2$s</string>
     <string name="cancel">取消</string>
     <string name="save">保存</string>
@@ -87,7 +86,6 @@
     <string name="requests_empty">你提交的需求会显示在这里。</string>
     <string name="requests_history">历史需求</string>
     <string name="requests_details">需求详情</string>
-    <string name="requests_latest">最近需求：%1$s</string>
     <string name="requests_kind_change">功能修改</string>
     <string name="requests_kind_bug">问题修复</string>
     <string name="requests_status_waiting">等待电脑处理</string>
@@ -192,7 +190,6 @@
 
     <!-- Settings -->
     <string name="settings">设置</string>
-    <string name="port_value">文件服务端口：%1$d</string>
     <string name="change">修改</string>
     <string name="server_port">文件服务端口</string>
     <string name="port_title">文件服务端口（1024–65535）</string>
@@ -372,8 +369,6 @@
     <string name="notify_inbox_normal">普通提醒</string>
     <string name="notify_inbox_ring">响铃提醒</string>
     <string name="notify_inbox_forced">强制提醒</string>
-    <string name="face_phone_running">运行中 · %1$s</string>
-    <string name="face_phone_stopped">已停止 · %1$s</string>
     <string name="face_computer">电脑</string>
     <string name="face_connecting">正在连接…</string>
     <string name="face_console_unreachable">无法连接控制台</string>
@@ -406,4 +401,31 @@
     <string name="about_source">开源仓库：%1$s</string>
     <string name="about_open_source">打开源代码</string>
     <string name="about_own_config">服务器地址、令牌和控制台启动的命令都是你自己的配置，应用里没有内置任何这些。</string>
+    <!-- Phone face: bottom navigation, status pill, settings list. -->
+    <string name="tab_home">首页</string>
+    <string name="tab_connect">连接</string>
+    <string name="tab_requests">改进</string>
+    <string name="pill_running">运行中</string>
+    <string name="pill_stopped">已停止</string>
+    <string name="pill_failed">启动失败</string>
+    <string name="pill_description">文件服务：%1$s。打开首页</string>
+    <string name="face_pill_unreachable">无法连接</string>
+    <string name="phone_name_description">这台手机：%1$s</string>
+    <string name="nav_back">返回</string>
+    <string name="shared_title">共享给电脑</string>
+    <string name="row_phone_notifications">手机通知</string>
+    <string name="row_sms">短信</string>
+    <string name="row_alerts">电脑发来的提醒</string>
+    <string name="row_alert_history">提醒记录</string>
+    <string name="value_on">已开启</string>
+    <string name="value_off">已关闭</string>
+    <string name="value_needs_permission">缺少权限</string>
+    <string name="value_new">%1$d 条新</string>
+    <string name="level_normal">普通</string>
+    <string name="level_ring">响铃</string>
+    <string name="level_forced">强制</string>
+    <string name="group_service">文件服务</string>
+    <string name="group_general">通用</string>
+    <string name="group_about">关于</string>
+    <string name="pair_title">和电脑配对</string>
 </resources>

@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">Tentacle</string>
     <string name="tagline">Lets your computer read the files on this phone.</string>
-    <string name="this_phone">This phone</string>
     <string name="phone_identity">%1$s · Tentacle %2$s</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
@@ -87,7 +86,6 @@
     <string name="requests_empty">Your requests will appear here.</string>
     <string name="requests_history">Request history</string>
     <string name="requests_details">Request details</string>
-    <string name="requests_latest">Latest: %1$s</string>
     <string name="requests_kind_change">Change</string>
     <string name="requests_kind_bug">Bug fix</string>
     <string name="requests_status_waiting">Waiting for the computer</string>
@@ -192,7 +190,6 @@
 
     <!-- Settings -->
     <string name="settings">Settings</string>
-    <string name="port_value">File server port: %1$d</string>
     <string name="change">Change</string>
     <string name="server_port">Server port</string>
     <string name="port_title">Server port (1024–65535)</string>
@@ -372,8 +369,6 @@
     <string name="notify_inbox_normal">Normal alert</string>
     <string name="notify_inbox_ring">Ring alert</string>
     <string name="notify_inbox_forced">Forced alert</string>
-    <string name="face_phone_running">Running · %1$s</string>
-    <string name="face_phone_stopped">Stopped · %1$s</string>
     <string name="face_computer">Computer</string>
     <string name="face_connecting">Connecting…</string>
     <string name="face_console_unreachable">Can\'t reach the console</string>
@@ -406,4 +401,31 @@
     <string name="about_source">Open source: %1$s</string>
     <string name="about_open_source">Open the source code</string>
     <string name="about_own_config">Server addresses, tokens and the commands the console starts are your own configuration; nothing of that is built in.</string>
+    <!-- Phone face: bottom navigation, status pill, settings list. -->
+    <string name="tab_home">Home</string>
+    <string name="tab_connect">Connect</string>
+    <string name="tab_requests">Improve</string>
+    <string name="pill_running">Running</string>
+    <string name="pill_stopped">Stopped</string>
+    <string name="pill_failed">Failed</string>
+    <string name="pill_description">File service: %1$s. Opens Home</string>
+    <string name="face_pill_unreachable">Unreachable</string>
+    <string name="phone_name_description">This phone: %1$s</string>
+    <string name="nav_back">Back</string>
+    <string name="shared_title">Shared with the computer</string>
+    <string name="row_phone_notifications">Phone notifications</string>
+    <string name="row_sms">Text messages</string>
+    <string name="row_alerts">Alerts from the computer</string>
+    <string name="row_alert_history">Alert history</string>
+    <string name="value_on">On</string>
+    <string name="value_off">Off</string>
+    <string name="value_needs_permission">Needs permission</string>
+    <string name="value_new">%1$d new</string>
+    <string name="level_normal">Normal</string>
+    <string name="level_ring">Ring</string>
+    <string name="level_forced">Forced</string>
+    <string name="group_service">File service</string>
+    <string name="group_general">General</string>
+    <string name="group_about">About</string>
+    <string name="pair_title">Pair with a computer</string>
 </resources>

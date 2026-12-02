@@ -157,20 +157,27 @@ avoids consecutive repeats and changes questions after two wrong answers.
 bank, and an empty computer list restores bundled data. See [NOTIFY.md](NOTIFY.md).
 
 `:app` owns `ServerService`, `MainActivity`, `BootReceiver`, pairing and settings.
-The main screen puts one status card (plain-language state, a single
-Start/Stop action, the state of each way in) first, shows a "needs attention"
-card only while a permission is missing, and keeps requests, pairing, connection
-configuration and app settings collapsed by default. Disclosure state and the
-request draft survive activity recreation. Connection status shortcuts expand
-the connection configuration before scrolling to the relevant option.
+The phone face is organised like an ordinary phone app: a bottom navigation
+bar with four destinations (`PhoneNavigation`: Home, Connect, Improve,
+Settings) under the shared top bar. **Home** answers "is it working": the update
+banner (only when an update is ready), one status card (plain-language state, a
+single Start/Stop action, the state of each way in), a "needs attention" card
+only while something is missing, and what is shared with the computer (codes,
+phone notifications, SMS). **Connect** holds pairing and the connection
+methods, **Improve** the request form and history, **Settings** a grouped list
+whose rows show their current value and open detail pages (alerts, codes, phone
+notifications, SMS, console address, update source) with their own back arrow.
+Back closes a detail page, then returns Home, then flips to the console. The
+selected tab, open pages, scroll positions, disclosure state and the request
+draft survive activity recreation. Connection status shortcuts switch to
+Connect before scrolling to the relevant option.
 The local-network row identifies the phone's Wi-Fi/Ethernet address only,
 uses a neutral indicator, and explains that computer reachability is unverified.
 An address on the phone does not establish that a paired computer shares its
 network. The running-service title does not claim a computer connection.
-The request card shows a compact latest-status summary while collapsed and
-creates feature requests and bug requests with a redacted log snapshot when
-expanded. History is a separate collapsed disclosure; rows show short previews
-with full text and results available in a scrollable details dialog.
+The Improve tab creates feature requests and bug requests with a redacted log
+snapshot, and lists the history below; rows show short previews with full text
+and results available in a scrollable details dialog.
 `:core` owns request length validation, atomic app-private request
 storage (newest 20 with logs), and the request endpoints; no endpoint creates
 requests. A process-wide store lets the UI queue requests while the server is
@@ -320,12 +327,15 @@ address panel (TLS errors are never bypassed). Debug builds accept
 phone") and the console WebView ("the computer"). Both stay attached and
 visible, the hidden one covered and blocked from touch, focus and
 accessibility, so each is live when shown. Both faces share a 60 dp top bar
-with an empty centre slot over a hole cut through each face (`clipOutPath` on
+(`1fr | 92 dp | 1fr`: a status pill on the left that opens the face's overview,
+the face's name right of the centre, its actions at the right) with an empty
+centre slot over a hole cut through each face (`clipOutPath` on
 the phone face, a black disc over the WebView); above both floats the flip ball
 (`FlipBallView`). A tap drives four damped springs (`:core` `CardFlip`: card,
 lift, ball, pop, ported from the approved prototype): the card lifts, tips back
 and turns 180° about the Y axis (alternating directions), the ball rolls the
-opposite way and follows the projected hole; a tap mid-flight retargets with
+opposite way and follows the projected hole; at rest it shows the face you are
+on (the phone hemisphere over the phone face, the computer's over the console); a tap mid-flight retargets with
 velocity kept. Faces swap at the 90° crossing. Instant when system animations
 are off. While the page is loading or unreachable the console face shows a
 native placeholder with the same bar, cross-faded to the WebView once painted.

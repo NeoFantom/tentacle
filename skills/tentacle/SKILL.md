@@ -180,8 +180,8 @@ Android 14 and older or for codes sent inside apps: Android 15 and newer hide
 one-time codes in other apps' notifications from ordinary listeners.
 
 Exit 1 means no matching code arrived before the timeout or another operational
-error occurred. Exit 2 with `Code relay is off in the app (Settings → Relay
-verification codes)` means the owner must enable relay in the Tentacle app;
+error occurred. Exit 2 with `Code relay is off in the app (Settings → Verification
+codes)` means the owner must enable relay in the Tentacle app;
 tell the owner that, without asking them to send or type the code into chat.
 
 ## Questions about calls

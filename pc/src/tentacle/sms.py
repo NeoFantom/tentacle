@@ -14,8 +14,8 @@ OFF_MESSAGE = (
     'SMS sharing is off. In the app, open Settings and turn on "Share SMS with the computer".'
 )
 PERMISSION_MESSAGE = (
-    'The phone app is not allowed to read SMS. In the app, open Settings → "Share SMS with '
-    'the computer" → "Allow reading SMS". On Xiaomi/Redmi/POCO also allow App info → '
+    'The phone app is not allowed to read SMS. In the app, open Settings → Text messages → '
+    '"Share SMS with the computer" → "Allow reading SMS". On Xiaomi/Redmi/POCO also allow App info → '
     "Permissions → Notification SMS (通知类短信), or service messages stay hidden."
 )
 UPDATE_MESSAGE = "The phone app is too old to share SMS. Update the Tentacle app on the phone."

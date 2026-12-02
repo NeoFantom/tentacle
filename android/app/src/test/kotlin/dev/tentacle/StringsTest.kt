@@ -41,10 +41,12 @@ class StringsTest {
     @Test fun `flip headers describe service and console readiness in both languages`() {
         val english = strings("values")
         val chinese = strings("values-zh-rCN")
-        assertEquals("Running · %1\$s", english["face_phone_running"])
-        assertEquals("Stopped · %1\$s", english["face_phone_stopped"])
-        assertEquals("运行中 · %1\$s", chinese["face_phone_running"])
-        assertEquals("已停止 · %1\$s", chinese["face_phone_stopped"])
+        // The status pill stays short enough for the left column of a 360dp-wide bar.
+        for (key in listOf("pill_running", "pill_stopped", "pill_failed", "face_pill_unreachable", "face_connecting")) {
+            assertTrue(english.getValue(key).length <= 13, key)
+            assertTrue(chinese.getValue(key).length <= 5, key)
+        }
+        assertEquals("运行中", chinese["pill_running"])
         assertEquals("Connecting…", english["face_connecting"])
         assertEquals("正在连接…", chinese["face_connecting"])
         assertEquals("无法连接控制台", chinese["face_console_unreachable"])
