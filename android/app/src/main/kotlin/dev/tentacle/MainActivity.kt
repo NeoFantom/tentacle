@@ -852,14 +852,15 @@ class MainActivity : Activity() {
         showNavigation(scrollTop = reselected)
     }
 
-    private fun openPage(page: PhonePage) {
-        nav.open(page)
+    private fun openPage(page: PhonePage, fromHome: Boolean = false) {
+        nav.open(page, fromHome)
         showNavigation()
         scroll.scrollTo(0, 0)
     }
 
     private fun goHome() {
-        if (nav.tab != PhoneTab.HOME) nav.select(PhoneTab.HOME)
+        nav.select(PhoneTab.HOME)
+        if (nav.page != null) nav.select(PhoneTab.HOME)
         showNavigation(scrollTop = true)
     }
 
@@ -909,9 +910,9 @@ class MainActivity : Activity() {
     /** What the computer can read from this phone, at a glance; each row opens its page. */
     private fun sharedSection(parent: LinearLayout) {
         val group = group(parent, getString(R.string.shared_title))
-        sharedCodesRow = listRow(group, getString(R.string.codes_title)) { openPage(PhonePage.CODES) }
-        sharedNotificationsRow = listRow(group, getString(R.string.row_phone_notifications)) { openPage(PhonePage.PHONE_NOTIFICATIONS) }
-        sharedSmsRow = listRow(group, getString(R.string.row_sms)) { openPage(PhonePage.SMS) }
+        sharedCodesRow = listRow(group, getString(R.string.codes_title)) { openPage(PhonePage.CODES, fromHome = true) }
+        sharedNotificationsRow = listRow(group, getString(R.string.row_phone_notifications)) { openPage(PhonePage.PHONE_NOTIFICATIONS, fromHome = true) }
+        sharedSmsRow = listRow(group, getString(R.string.row_sms)) { openPage(PhonePage.SMS, fromHome = true) }
     }
 
     private fun connectSection(parent: LinearLayout) {
