@@ -29,8 +29,8 @@ android {
         applicationId = "dev.tentacle"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.15.1"
+        versionCode = 32
+        versionName = "0.15.2"
         // A resource, not a BuildConfig constant: Kotlin inlines Java constants, and an
         // incremental build after a build without -Ptentacle.updateRepo kept the empty value.
         resValue("string", "update_repo", updateRepo)

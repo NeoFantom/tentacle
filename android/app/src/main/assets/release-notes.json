@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.15.2",
       "en": [
         "Opening a sharing item on Home now keeps you on Home, and Back returns to its overview.",
         "The app icon and flip ball now share a phone beside an amoeba with uneven arms, a nucleus and tiny vacuoles."
@@ -13,8 +13,12 @@
     },
     {
       "version": "0.15.1",
-      "en": ["The top bar now shows the name you gave your phone, or “This phone” when a long model name would not fit."],
-      "zh": ["顶栏改为显示你给手机起的名字；型号太长放不下时显示“这台手机”，不再被截断。"]
+      "en": [
+        "The top bar now shows the name you gave your phone, or “This phone” when a long model name would not fit."
+      ],
+      "zh": [
+        "顶栏改为显示你给手机起的名字；型号太长放不下时显示“这台手机”，不再被截断。"
+      ]
     },
     {
       "version": "0.15.0",
