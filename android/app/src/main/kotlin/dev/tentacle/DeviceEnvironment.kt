@@ -20,11 +20,20 @@ object DeviceEnvironment {
     val timezoneId: String get() = TimeZone.getDefault().id
 
     /** The name the owner gave this phone in system settings ("About phone → Device name"), if any. */
-    fun ownerName(context: Context): String? = if (Build.VERSION.SDK_INT >= 25) {
-        runCatching {
+    fun ownerName(context: Context): String? = ownerName(
+        // Xiaomi and some other vendors keep the About phone name in System rather than Global.
+        systemName = {
+            android.provider.Settings.System.getString(context.contentResolver, "device_name")
+        },
+        globalName = {
             android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
-        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-    } else null
+        },
+    )
+
+    internal fun ownerName(systemName: () -> String?, globalName: () -> String?): String? =
+        listOf(systemName, globalName).firstNotNullOfOrNull { read ->
+            runCatching { read() }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        }
 
     internal fun deviceName(manufacturer: String, model: String): String {
         val maker = manufacturer.trim()

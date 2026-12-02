@@ -592,6 +592,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshPhoneName()
         syncConsoleSettings()
         syncConsoleFace()
         activityVisible = true
@@ -717,12 +718,9 @@ class MainActivity : Activity() {
 
     private fun buildScreen() {
         phoneTopBar = FaceTopBar(this).apply {
-            // The owner's own name for the phone reads best; a long model code falls back to "This phone".
-            val shown = DeviceEnvironment.ownerName(this@MainActivity) ?: DeviceEnvironment.deviceName
-            setName(shown, getString(R.string.phone_name_description, DeviceEnvironment.deviceName),
-                fallback = getString(R.string.this_phone_short))
             setAlerts(getString(R.string.notify_inbox_action), false) { openInbox() }
         }
+        refreshPhoneName()
         pageHost = FrameLayout(this)
         pageHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -781,6 +779,12 @@ class MainActivity : Activity() {
         requestsSection(tabColumns.getValue(PhoneTab.REQUESTS))
         settingsSection(tabColumns.getValue(PhoneTab.SETTINGS))
         showNavigation()
+    }
+
+    private fun refreshPhoneName() {
+        val shown = DeviceEnvironment.ownerName(this) ?: DeviceEnvironment.deviceName
+        phoneTopBar.setName(shown, getString(R.string.phone_name_description, shown),
+            fallback = getString(R.string.this_phone_short))
     }
 
     /** One scrolling page: a column of cards, centred and capped in width on wide screens. */

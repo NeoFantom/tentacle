@@ -90,7 +90,7 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    ```toml
    [console.agent]
    relay_url = "https://example.com/console/"   # the same address the phone opens
-   display_name = ""                            # name shown in the console; empty = host name
+   display_name = ""                            # empty = system friendly name or host name
    machine_id = ""                              # stable id (a-z, 0-9, -); empty = from the host name
    token = "…"                                  # or token_file / token_env
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
@@ -166,9 +166,14 @@ The console and Tentacle's native screens are siblings: the same type,
 shapes, neutrals and header structure (a status pill, the device's name),
 with one accent each. The console is **the computer** — orange-yellow, a
 monitor glyph and the computer's name (`display_name` in `[console.agent]`,
-default the host name). The native screens are **this phone** — blue with green
+default the system's friendly computer name, falling back to the host name).
+On Linux the agent reads the friendly name with `hostnamectl --pretty`; if that
+is unavailable or empty it uses the host name. A nonempty `display_name` always
+takes precedence. The native screens are **this phone** — blue with green
 status, a phone glyph and the name you gave the phone in system settings (or
 its model), shown as "This phone" when that does not fit next to the ball.
+The phone name includes the vendor device-name setting used by Xiaomi, and
+refreshes when you return from system settings.
 
 In the app the two are the two faces of one card with the same 60 dp top bar:
 a pill on the left that says what is running on this face and opens its

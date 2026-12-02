@@ -4,11 +4,13 @@
       "version": "unreleased",
       "en": [
         "The console can show the sessions of several computers at once, grouped under each computer's name.",
-        "Each request you send shows a link to its GitHub issue, where you can follow its progress."
+        "Each request you send shows a link to its GitHub issue, where you can follow its progress.",
+        "Device headers now recognize the phone name set on Xiaomi and prefer your computer's friendly system name over its technical host name."
       ],
       "zh": [
         "控制台可以同时显示多台电脑的会话，并按电脑名称分组。",
-        "你发出的每条需求都会显示对应的 GitHub issue 链接，可以在那里查看进展。"
+        "你发出的每条需求都会显示对应的 GitHub issue 链接，可以在那里查看进展。",
+        "设备顶栏现在能读取小米手机设置的名称，并优先显示电脑的系统名称，避免显示难以辨认的主机标识。"
       ]
     },
     {
