@@ -167,7 +167,10 @@ phone notifications, SMS). **Connect** holds pairing and the connection
 methods, **Improve** the request form and history, **Settings** a grouped list
 whose rows show their current value and open detail pages (alerts, codes, phone
 notifications, SMS, console address, update source) with their own back arrow.
-Back closes a detail page, then returns Home, then flips to the console. The
+Home sharing shortcuts open details within Home, keeping its bottom tab selected;
+the back arrow returns to the Home overview rather than Settings. Home and
+Settings retain independent detail pages. Back closes a detail page, then
+returns Home, then flips to the console. The
 selected tab, open pages, scroll positions, disclosure state and the request
 draft survive activity recreation. Connection status shortcuts switch to
 Connect before scrolling to the relevant option.

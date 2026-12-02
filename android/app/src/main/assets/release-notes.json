@@ -1,6 +1,17 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "Opening a sharing item on Home now keeps you on Home, and Back returns to its overview.",
+        "The app icon and flip ball now share a phone beside an amoeba with uneven arms, a nucleus and tiny vacuoles."
+      ],
+      "zh": [
+        "从首页打开共享项目后仍停留在首页标签，返回即可回到首页概览。",
+        "应用图标和翻转小球统一采用手机旁的阿米巴造型，带有不规则伪足、细胞核和小液泡。"
+      ]
+    },
+    {
       "version": "0.15.1",
       "en": ["The top bar now shows the name you gave your phone, or “This phone” when a long model name would not fit."],
       "zh": ["顶栏改为显示你给手机起的名字；型号太长放不下时显示“这台手机”，不再被截断。"]

@@ -23,4 +23,5 @@
     <color name="on_bad_container">#FF7A1310</color>
     <color name="neutral_container">#FFE9ECF1</color>
     <color name="off">#FF9AA0A8</color>
+    <color name="launcher_background">#1A62D6</color>
 </resources>

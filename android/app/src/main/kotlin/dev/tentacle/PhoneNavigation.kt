@@ -3,7 +3,7 @@ package dev.tentacle
 /** The phone face's top-level destinations, in bottom-bar order. */
 enum class PhoneTab { HOME, CONNECT, REQUESTS, SETTINGS }
 
-/** Detail pages opened from a tab; each belongs to one tab's stack. */
+/** Detail pages and their default tab; Home shortcuts keep their own stack. */
 enum class PhonePage(val tab: PhoneTab) {
     ALERTS(PhoneTab.SETTINGS),
     CODES(PhoneTab.SETTINGS),
@@ -27,6 +27,9 @@ class PhoneNavigation(saved: String? = null) {
             val (key, value) = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@forEach
             if (key == "tab") PhoneTab.entries.firstOrNull { it.name == value }?.let { tab = it }
             if (key == "page") PhonePage.entries.firstOrNull { it.name == value }?.let { pages[it.tab] = it }
+            if (key == "homePage") PhonePage.entries.firstOrNull {
+                it.name == value && it in homePages
+            }?.let { pages[PhoneTab.HOME] = it }
         }
     }
 
@@ -45,9 +48,10 @@ class PhoneNavigation(saved: String? = null) {
         return false
     }
 
-    fun open(target: PhonePage) {
-        tab = target.tab
-        pages[target.tab] = target
+    /** Home sharing shortcuts open details without switching the selected bottom tab. */
+    fun open(target: PhonePage, fromHome: Boolean = false) {
+        tab = if (fromHome && target in homePages) PhoneTab.HOME else target.tab
+        pages[tab] = target
     }
 
     fun back(): Boolean = when {
@@ -56,5 +60,11 @@ class PhoneNavigation(saved: String? = null) {
         else -> false
     }
 
-    fun snapshot(): String = (listOf("tab=${tab.name}") + pages.values.map { "page=${it.name}" }).joinToString(";")
+    fun snapshot(): String = (listOf("tab=${tab.name}") + pages.map { (owner, page) ->
+        "${if (owner == PhoneTab.HOME) "homePage" else "page"}=${page.name}"
+    }).joinToString(";")
+
+    private companion object {
+        val homePages = setOf(PhonePage.CODES, PhonePage.PHONE_NOTIFICATIONS, PhonePage.SMS)
+    }
 }

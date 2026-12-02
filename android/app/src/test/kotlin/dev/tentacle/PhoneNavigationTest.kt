@@ -55,4 +55,32 @@ class PhoneNavigationTest {
         assertEquals(PhoneTab.HOME, odd.tab)
         assertNull(odd.page)
     }
+    @Test fun `home sharing shortcuts return home without selecting settings`() {
+        for (page in listOf(PhonePage.CODES, PhonePage.PHONE_NOTIFICATIONS, PhonePage.SMS)) {
+            val nav = PhoneNavigation()
+            nav.open(page, fromHome = true)
+            assertEquals(PhoneTab.HOME, nav.tab)
+            assertEquals(page, nav.page)
+            assertTrue(nav.back())
+            assertEquals(PhoneTab.HOME, nav.tab)
+            assertNull(nav.page)
+            assertFalse(nav.back())
+        }
+    }
+
+    @Test fun `home and settings keep independent details through recreation`() {
+        val nav = PhoneNavigation()
+        nav.open(PhonePage.CODES)
+        nav.open(PhonePage.SMS, fromHome = true)
+        val restored = PhoneNavigation(nav.snapshot())
+        assertEquals(PhoneTab.HOME, restored.tab)
+        assertEquals(PhonePage.SMS, restored.page)
+        restored.select(PhoneTab.SETTINGS)
+        assertEquals(PhonePage.CODES, restored.page)
+        restored.select(PhoneTab.HOME)
+        assertEquals(PhonePage.SMS, restored.page)
+        restored.select(PhoneTab.HOME)
+        assertNull(restored.page)
+    }
+
 }
