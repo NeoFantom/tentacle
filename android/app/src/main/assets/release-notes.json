@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.15.0",
       "en": [
         "Alert history is now a proper screen: alerts from your computer as cards grouped by day, each with a coloured level tag; tap one for the full text. It opens from the new “!” button at the top right.",
         "The Settings tab now has a real gear icon.",
