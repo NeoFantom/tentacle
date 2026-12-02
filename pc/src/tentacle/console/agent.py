@@ -31,6 +31,7 @@ from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_F
 from .outbox import Outbox, norm
 from .subagents import SubagentScanner
 from .tmux import Tmux, TmuxError, check_dir, is_bg_pid
+from .usage import Usage
 from .tmux import launch_env as tmux_launch_env
 from .transcript import Transcript, lite
 
@@ -40,6 +41,7 @@ EXIT_WAIT_SEC = 15
 SPAWN_WAIT_SEC = 45
 SWEEP_SEC = 5
 AGENTS_SEC = 2
+FORCE_CHECK_SEC = 3
 RESCAN_SEC = 30
 SESSION_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE
 TRANSCRIPT_MASK = IN_MODIFY | IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO
@@ -57,6 +59,14 @@ def agent_ws_url(url: str) -> str:
     if not (u.scheme.lower() in ("ws", "wss") and path.rstrip("/").endswith("/agent")):
         path = (path if path.endswith("/") else path + "/") + "agent"
     return urlunsplit((scheme, u.netloc, path.rstrip("/") if path != "/" else path, "", ""))
+
+
+def usage_sig(u: dict | None) -> str:
+    """Change detector: countdowns count only by the minute."""
+    if not u:
+        return ""
+    return json.dumps([[x["label"], round(x["pct"]), (x["left"] or 0) // 60, x.get("stale")] for x in u["limits"]]
+                      + [u.get("ctx") and round(u["ctx"])])
 
 
 def exit_block(meta: dict) -> str | None:
@@ -95,6 +105,8 @@ class Agent:
         self.via_cache: dict[tuple[int, str], str | None] = {}
         self.subagents = SubagentScanner()
         self.agents_sent: dict[str, str] = {}   # key → last sub-agent list pushed
+        self.usage = Usage(cfg.usage_path)
+        self.usage_sent: dict[str, str] = {}    # key → last usage pushed
 
     # ---------- discovery ----------
     def claude_dirs(self) -> list[str]:
@@ -300,6 +312,20 @@ class Agent:
                 log.warning("sub-agent scan failed: %s", e)
                 continue
             self.push_subagents(lists)
+            try:
+                usage = await asyncio.to_thread(lambda: {k: self.usage_of(m) for k, m in metas.items()})
+            except Exception as e:  # noqa: BLE001
+                log.warning("usage read failed: %s", e)
+                continue
+            for key, u in usage.items():
+                sig = usage_sig(u)
+                if key in self.subs and self.usage_sent.get(key) != sig:
+                    self.usage_sent[key] = sig
+                    self.post({"t": "usage", "key": key, "usage": u})
+
+    def usage_of(self, meta: dict) -> dict | None:
+        """Usage bars for the session's account (see usage.py); None when not configured."""
+        return self.usage.for_session(meta.get("sid"), meta["cfgDir"]) if self.cfg.usage_dir else None
 
     # ---------- relay ----------
     def public_list(self) -> list[dict]:
@@ -328,6 +354,7 @@ class Agent:
             keys = msg.get("keys")
             self.subs = {str(k) for k in keys} if isinstance(keys, list) else set()
             self.agents_sent = {k: v for k, v in self.agents_sent.items() if k in self.subs}
+            self.usage_sent = {k: v for k, v in self.usage_sent.items() if k in self.subs}
             return
         if t != "req":
             return
@@ -352,6 +379,8 @@ class Agent:
                 if msg.get("before") is None:
                     data["pending"] = self.outbox.public(meta["key"])
                     data["agents"] = self.subagent_list(meta)
+                    data["usage"] = self.usage_of(meta)
+                    self.usage_sent[meta["key"]] = usage_sig(data["usage"])
                     data["now"] = int(time.time() * 1000)
             elif op == "detail":
                 tr = self.transcripts.get(meta.get("path"))
@@ -361,6 +390,8 @@ class Agent:
                 data = await self.accept(meta, msg)
             elif op in ("recall", "flush", "retry", "dismiss"):
                 data = self.control(meta, op, str(msg.get("cid") or ""))
+            elif op == "force":
+                data = await self.force(meta, str(msg.get("cid") or ""))
             else:
                 raise ValueError(f"Unknown operation {op!r}.")
             self.post({"t": "reply", "id": rid, "ok": True, "data": data})
@@ -418,6 +449,29 @@ class Agent:
                 self.outbox.finish(it, "dismissed")
         self.post_pending(meta["key"])
         return {}
+
+    async def force(self, meta: dict, cid: str) -> dict:
+        """The owner asked to interrupt the session so a waiting message is read now."""
+        it = self.outbox.get(cid)
+        if it is None or it["key"] != meta["key"]:
+            raise ValueError("The agent does not know this message (it may have restarted).")
+        if it["state"] not in ("sent", "queued"):
+            raise ValueError("Only a message already waiting in the session can be sent now.")
+        how = await asyncio.to_thread(self.tmux.send_now, meta["pid"])
+        log.info("send %s forced into %s (%s)", cid, meta["key"], how)
+        if how != "idle":
+            asyncio.ensure_future(self.after_force(meta["pid"], cid))
+        return {"how": how}
+
+    async def after_force(self, pid: int, cid: str) -> None:
+        """Older Claude Code versions put an interrupted queue back into the input box instead of
+        submitting it; then press Enter once. Never re-types the text, so nothing is duplicated."""
+        await asyncio.sleep(FORCE_CHECK_SEC)
+        it = self.outbox.get(cid)
+        if it is None or it["state"] not in ("sent", "queued"):
+            return
+        if await asyncio.to_thread(self.tmux.submit_if_typed, pid, it["match"] or it["text"]):
+            log.info("send %s was back in the input box; submitted", cid)
 
     def deliver_soon(self, cid: str) -> None:
         asyncio.ensure_future(self.deliver(cid))

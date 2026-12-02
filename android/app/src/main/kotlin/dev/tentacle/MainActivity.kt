@@ -717,7 +717,7 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         phoneTopBar = FaceTopBar(this).apply {
             setName(DeviceEnvironment.deviceName, getString(R.string.phone_name_description, DeviceEnvironment.deviceName))
-            setAlerts(getString(R.string.notify_inbox), false) { openInbox() }
+            setAlerts(getString(R.string.notify_inbox_action), false) { openInbox() }
         }
         pageHost = FrameLayout(this)
         pageHeader = LinearLayout(this).apply {
@@ -1925,7 +1925,7 @@ class MainActivity : Activity() {
             else -> FaceTopBar.Tone.OFF
         }, getString(R.string.pill_description, pill)) { goHome() }
         phoneTopBar.setAlerts(if (unviewed > 0) getString(R.string.notify_inbox_new, unviewed)
-            else getString(R.string.notify_inbox), unviewed > 0) { openInbox() }
+            else getString(R.string.notify_inbox_action), unviewed > 0) { openInbox() }
         alertHistoryRow.value.text = if (unviewed > 0) getString(R.string.value_new, unviewed) else ""
         alertHistoryRow.value.setTextColor(statusColor(if (unviewed > 0) Tone.BUSY else Tone.NEUTRAL))
         portRow.value.text = settings.port.toString()

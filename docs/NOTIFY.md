@@ -72,14 +72,18 @@ without changing `timeout`. Turning forced off deliberately records
 **Normal alert — always on** uses the system notification sound/vibration
 settings. Tap opens the notification inbox and acknowledges; swipe dismisses.
 
-The bell in the phone face's top bar (and **Settings → Alert history**) opens the same inbox. It keeps the
+The alert button (an exclamation mark in a circle) in the phone face's top
+bar, and **Settings → Alert history**, open the same inbox, **Alert history**
+(提醒记录): a screen with a back arrow in the phone face's style. It keeps the
 latest 200 successfully displayed computer notifications in app-private storage
-across restarts. Each entry shows the full title and text, receipt time and
-alert level. All unviewed notifications and the tapped notification form the
-expanded **Current notifications** batch; previously viewed notifications are
-under **History**, collapsed by default. New arrivals join the current batch
-while this screen is visible, and rotating the phone preserves the batch and
-history disclosure. A later visit shows the next unviewed batch. Merely reading
+across restarts. Each entry is a card with the alert level as a coloured tag
+(normal, ring, forced), the time, the title and the first lines of the text;
+tapping a card shows the full, selectable text. All unviewed notifications and
+the tapped notification form the **New** group at the top; previously viewed
+ones follow, grouped by day (Today, Yesterday, then dates). With nothing saved
+the screen says so. New arrivals join the new group while this screen is
+visible, and rotating the phone keeps the new group and the opened cards. A
+later visit shows the next unviewed batch. Merely reading
 this screen does not acknowledge other notifications or silence alarms. Forced
 notification taps continue to open the question screen. Alerts received before
 this feature was installed are unavailable. This local history is independent
@@ -87,7 +91,7 @@ of the unchanged process-memory API status/idempotency records.
 Normal and ring alerts have their own notification group, separate from the
 server notification; tapping its silent summary opens the inbox without
 acknowledging any alert, and the summary disappears when no grouped alerts remain.
-The bell carries a dot and announces the unviewed entry count; it refreshes on resume.
+The alert button carries a dot and announces the unviewed entry count; it refreshes on resume.
 
 **Allow ring alerts** defaults off and retains the `urgent_allowed` preference
 key. **Ring style** (`ring_style`) is **Vibrate and sound** (`both`, default),

@@ -231,6 +231,8 @@ FAKE_TMUX = textwrap.dedent("""\
     if "list-panes" in args:
         sock = args[1] if args[:1] == ["-L"] else "default"
         print(os.environ.get("FAKE_TMUX_PANES_" + sock.replace("-", "_"), ""))
+    elif "capture-pane" in args:
+        print(os.environ.get("FAKE_TMUX_SCREEN", ""))
     elif "list-sessions" in args:
         n = int(os.environ.get("FAKE_TMUX_BG", "0"))
         print("\\n".join(f"tc-x-{{i}}" for i in range(n)))
@@ -272,6 +274,35 @@ class TmuxTests(unittest.TestCase):
         self.assertIn("-p", paste["args"])
         self.assertEqual(paste["args"][-1], "%1")
         self.assertEqual(calls[-1]["args"][-3:], ["-t", "%1", "Enter"])
+
+    def test_send_now_uses_claude_codes_own_chord_then_escape_and_never_presses_on_idle(self):
+        def keys():
+            return [c["args"][c["args"].index("-t") + 2:] for c in self.calls() if "send-keys" in c["args"]]
+        with mock.patch.object(procs, "session_tty", return_value="/dev/pts/7"), \
+                mock.patch.object(procs, "environ", return_value={}):
+            with mock.patch.dict(os.environ, {"FAKE_TMUX_SCREEN": "❯ hi\n  ⎿  Queued · ctrl+x ctrl+s to send now\n· esc to interrupt"}):
+                self.assertEqual(self.t.send_now(42), "send-now")
+            self.assertEqual(keys(), [["C-x"], ["C-s"]])
+            with mock.patch.dict(os.environ, {"FAKE_TMUX_SCREEN": "✽ Working… · esc to interrupt"}):
+                self.assertEqual(self.t.send_now(42), "interrupt")
+            self.assertEqual(keys()[-1], ["Escape"])
+            n = len(keys())
+            with mock.patch.dict(os.environ, {"FAKE_TMUX_SCREEN": "❯ \n────\n  status"}):
+                self.assertEqual(self.t.send_now(42), "idle")
+            self.assertEqual(len(keys()), n)
+
+    def test_submit_if_typed_presses_enter_only_for_text_in_the_input_box(self):
+        with mock.patch.object(procs, "session_tty", return_value="/dev/pts/7"), \
+                mock.patch.object(procs, "environ", return_value={}):
+            box = "❯ Reply with MANGO\n● MANGO\n────\n❯ Reply with the single word KIWI.\n────\n  bar"
+            with mock.patch.dict(os.environ, {"FAKE_TMUX_SCREEN": box}):
+                self.assertTrue(self.t.submit_if_typed(42, "Reply with the single word KIWI."))
+            self.assertEqual(self.calls()[-1]["args"][-1], "Enter")
+            n = len(self.calls())
+            done = "❯ Reply with the single word KIWI.\n● KIWI\n────\n❯ \n────\n  bar"
+            with mock.patch.dict(os.environ, {"FAKE_TMUX_SCREEN": done}):
+                self.assertFalse(self.t.submit_if_typed(42, "Reply with the single word KIWI."))
+            self.assertFalse(any("send-keys" in c["args"] for c in self.calls()[n:]))
 
     def test_not_in_tmux(self):
         with mock.patch.object(procs, "session_tty", return_value="/dev/pts/5"), \
@@ -485,3 +516,29 @@ class ProcsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsageTests(unittest.TestCase):
+    def test_account_limits_from_newest_snapshot_context_from_own_session(self):
+        from tentacle.console.usage import Usage
+        with tempfile.TemporaryDirectory() as tmp:
+            d, cfg = Path(tmp) / "snaps", Path(tmp) / "acct"
+            d.mkdir(); cfg.mkdir()
+            def snap(sid, at, pct, ctx, config=str(cfg), scoped=None):
+                (d / f"{sid}.json").write_text(json.dumps({
+                    "v": 1, "session_id": sid, "config_dir": config, "at": at,
+                    "rate_limits": {"five_hour": {"used_percentage": pct, "resets_at": 1000 + 7200},
+                                    "seven_day": {"used_percentage": 5}},
+                    "scoped": scoped, "context": {"used_percentage": ctx}}))
+            snap("old", 900, 10, 33)
+            snap("new", 990, 40, 70, scoped={"label": "Fable", "used_percentage": 12, "resets_at": 999, "stale": True})
+            snap("other", 999, 99, 99, config=str(Path(tmp) / "elsewhere"))
+            u = Usage(str(d)).for_session("old", str(cfg), now=1000)
+            self.assertEqual([x["label"] for x in u["limits"]], ["5h", "7d", "Fable"])
+            self.assertEqual(u["limits"][0]["pct"], 40)        # account-wide: newest snapshot of that account
+            self.assertEqual(u["limits"][0]["left"], 7200)
+            self.assertIsNone(u["limits"][2]["left"])           # reset already passed
+            self.assertTrue(u["limits"][2]["stale"])
+            self.assertEqual(u["ctx"], 33)                     # context: this session's own snapshot
+            self.assertIsNone(Usage(str(d)).for_session("x", str(Path(tmp) / "none"), now=1000))
+            self.assertIsNone(Usage(str(Path(tmp) / "missing")).for_session("old", str(cfg)))

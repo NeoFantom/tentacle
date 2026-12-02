@@ -29,6 +29,9 @@ PROMPTS = (
     "Yes, allow external imports",
 )
 _NAME_SAFE = re.compile(r"[^A-Za-z0-9_-]+")
+# Claude Code's own on-screen hints while it works (checked before pressing anything).
+SEND_NOW_HINT = "to send now"         # under queued input: "ctrl+x ctrl+s to send now"
+INTERRUPT_HINT = "esc to interrupt"
 
 
 class TmuxError(RuntimeError):
@@ -106,6 +109,52 @@ class Tmux:
             raise TmuxError("tmux failed: " + (e.stderr or b"").decode(errors="replace").strip()[:300]) from e
         except (OSError, subprocess.TimeoutExpired) as e:
             raise TmuxError(f"tmux failed: {e}") from e
+
+    def send_now(self, pid: int) -> str:
+        """Make a busy session read its queued input now, as the owner would at the keyboard.
+
+        Claude Code shows "ctrl+x ctrl+s to send now" under queued input: that chord stops the
+        current step (a running command moves to the background) and submits the queue. Older
+        versions only offer Escape, which interrupts the step and also submits the queue.
+        Returns "send-now", "interrupt", or "idle" when the session is not working at all
+        (then nothing is pressed: Escape on an idle prompt would open other menus)."""
+        target = self.pane(pid)
+        if not target:
+            raise TmuxError("This session is not running inside tmux, so the console cannot type into it.")
+        server, pane = target[0], target[1]
+        screen = self.capture(server, pane)
+        if SEND_NOW_HINT in screen:
+            keys, how = ("C-x", "C-s"), "send-now"
+        elif INTERRUPT_HINT in screen:
+            keys, how = ("Escape",), "interrupt"
+        else:
+            return "idle"
+        try:
+            for key in keys:
+                subprocess.run(self.cmd(server, "send-keys", "-t", pane, key), check=True, timeout=5, capture_output=True)
+        except subprocess.CalledProcessError as e:
+            raise TmuxError("tmux failed: " + (e.stderr or b"").decode(errors="replace").strip()[:300]) from e
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise TmuxError(f"tmux failed: {e}") from e
+        return how
+
+    def submit_if_typed(self, pid: int, text: str) -> bool:
+        """If an interrupted queue came back into the input box (instead of being submitted),
+        press Enter once. Matches the start of `text` on the prompt line only."""
+        target = self.pane(pid)
+        head = " ".join(text.split())[:24]
+        if not target or not head:
+            return False
+        screen = self.capture(target[0], target[1])
+        lines = [x.strip() for x in screen.splitlines()]
+        # Only the live input line counts: the last ❯ line, followed by the box's lower rule.
+        at = max((i for i, x in enumerate(lines) if x.startswith("❯")), default=None)
+        if at is None or head not in " ".join(lines[at][1:].split()):
+            return False
+        if not any(x.startswith("─") for x in lines[at + 1:at + 4]):
+            return False
+        self._run(self.cmd(target[0], "send-keys", "-t", target[1], "Enter"))
+        return True
 
     # ---------- background sessions ----------
     def bg_sessions(self) -> list[str]:

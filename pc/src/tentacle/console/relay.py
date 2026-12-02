@@ -43,7 +43,7 @@ log = logging.getLogger("tentacle.console.relay")
 WEB_ROOT = Path(__file__).resolve().parent / "web"
 COOKIE = "tcs"
 COOKIE_RE = re.compile(r"(?:^|;\s*)" + COOKIE + r"=([A-Za-z0-9_-]{20,})")
-OPS = ("history", "send", "recall", "flush", "retry", "dismiss", "detail", "dirs", "spawn", "kill")
+OPS = ("history", "send", "recall", "flush", "retry", "dismiss", "force", "detail", "dirs", "spawn", "kill")
 MAX_ATTACH = 10
 MAX_WS_MESSAGE = 64 * 1024 * 1024
 SEC_HEADERS = {
@@ -432,7 +432,7 @@ class Relay:
                 fwd["images"] = images
             if files:
                 fwd["files"] = files
-        elif op in ("recall", "flush", "retry", "dismiss"):
+        elif op in ("recall", "flush", "retry", "dismiss", "force"):
             fwd["cid"] = str(m.get("cid") or "")[:64]
         self.agent.send(fwd)
 
@@ -457,9 +457,9 @@ class Relay:
         elif t == "sessions":
             self.sessions = m.get("list") if isinstance(m.get("list"), list) else []
             self._broadcast({"t": "sessions", "list": self.sessions})
-        elif t in ("events", "pending", "agents"):
+        elif t in ("events", "pending", "agents", "usage"):
             key = str(m.get("key"))
-            field = {"events": "events", "pending": "items", "agents": "agents"}[t]
+            field = {"events": "events", "pending": "items", "agents": "agents", "usage": "usage"}[t]
             body = {"t": t, "key": m.get("key"), field: m.get(field)}
             if t == "agents":
                 body["now"] = m.get("now")

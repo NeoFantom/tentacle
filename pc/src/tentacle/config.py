@@ -243,12 +243,13 @@ class ConsoleAgentConfig:
     max_background: int = 6
     window_command: list[str] = field(default_factory=list)   # opens a terminal window; {cwd} {script} {command}
     upload_dir: str = ""            # empty = <storage.data_dir>/console-uploads
+    usage_dir: str = ""             # status-line usage snapshots, one <session id>.json each; empty = no usage bars
     hold_s: float = 5
 
     def __post_init__(self) -> None:
         where = "console.agent"
         _check_str_fields(self, where, ("relay_url", "display_name", "token", "token_file", "token_env",
-                                        "background_tmux_socket", "upload_dir"))
+                                        "background_tmux_socket", "upload_dir", "usage_dir"))
         if not isinstance(self.use_system_proxy, bool):
             raise ConfigError(f"[{where}] use_system_proxy must be true or false")
         for name in ("claude_dirs", "dir_roots"):
@@ -301,6 +302,10 @@ class ConsoleAgentConfig:
             if os.path.realpath(_expand(k)) == real:
                 return v
         return os.path.basename(claude_dir.rstrip("/")).lstrip(".") or claude_dir
+
+    @property
+    def usage_path(self) -> str:
+        return _expand(self.usage_dir)
 
     @property
     def dir_root_paths(self) -> list[str]:

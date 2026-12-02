@@ -132,6 +132,7 @@ max_background = 6
 #   ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
 window_command = []
 upload_dir = ""                # attachments sent from the console; empty = <data_dir>/console-uploads
+usage_dir = ""                 # folder where your Claude Code status line saves usage snapshots (docs/CONSOLE.md); empty = none
 hold_s = 5                     # seconds a sent message waits before it is typed in (recall window)
 
 # Commands the console may start as background sessions (shown by name).

@@ -42,7 +42,7 @@ Tailscale node, are documented in [CONNECT.md](CONNECT.md).
 | `calls.py` | Recording metadata, manual listing/pulling and content-addressed transcription cache. |
 | `asr/` | Local ASR backends, transcript validation and rendering. |
 | `timeutil.py` | Shared time parsing and conversion. |
-| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `subagents`, `outbox`, `tmux`, `windows`, `uploads`, `hook`, `procs`, `inotify`). Linux-only agent. |
+| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `subagents`, `outbox`, `tmux`, `windows`, `uploads`, `usage`, `hook`, `procs`, `inotify`). Linux-only agent. |
 | `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes, phone notifications, SMS and notifying the phone owner. |
 
 The PC core uses Python ≥ 3.11 standard library only. Optional ASR libraries are
@@ -226,7 +226,7 @@ actual service state when resumed and observes starts/stops while visible.
 Permission guidance reports actual grants, including all-files access,
 notifications, battery optimisation and vendor autostart settings.
 
-The main screen's **Notifications** button opens an app-private inbox of the
+The phone face's alert button opens an app-private inbox (Alert history) of the
 latest 200 successfully displayed computer alerts, including their full title,
 text, level and receipt time. `:core` owns atomic `filesDir/notify-history.json`
 storage and viewed/unviewed grouping, independently of the existing 50-entry,

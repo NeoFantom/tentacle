@@ -115,7 +115,7 @@ internal class FaceTopBar(context: Context, private val computer: Boolean = fals
         }
         row.addView(right, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         right.addView(name, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        action = IconAction(context, if (computer) R.drawable.ic_face_more else R.drawable.ic_face_bell, accent)
+        action = IconAction(context, if (computer) R.drawable.ic_face_more else R.drawable.ic_face_alert, accent)
         right.addView(action, LinearLayout.LayoutParams(dp(36), dp(36)))
         if (computer) {
             action.isEnabled = false

@@ -227,6 +227,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .thumb-note { font-size: 12px; color: var(--muted); align-self: center; }
 .via { font-size: 12px; color: var(--muted); padding-top: 4px; }
 .via.err { color: var(--err); }
+/* Usage bars in the same one-line slot (same height as the hint text). */
+.usage { display: flex; gap: 12px; align-items: center; white-space: nowrap; overflow: hidden; line-height: 1.4; }
+.u-item { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.u-item b { font-weight: 600; color: var(--ink); opacity: .75; }
+.u-bar { display: inline-block; width: 34px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.u-bar i { display: block; height: 100%; border-radius: 3px; background: var(--u-ok); }
+.u-mid .u-bar i { background: var(--u-mid); }
+.u-high .u-bar i { background: var(--u-high); }
+.u-high > span:not(.u-reset) { color: var(--u-high); }
+.u-reset { opacity: .8; }
+.u-reset::before { content: "("; } .u-reset::after { content: ")"; }
+:root { --u-ok: #4f9d63; --u-mid: #c98a1a; --u-high: #d4456f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --u-ok: #afd7af; --u-mid: #ffd7af; --u-high: #ff87af; } }
+:root[data-theme="dark"] { --u-ok: #afd7af; --u-mid: #ffd7af; --u-high: #ff87af; }
+/* Like the status line, shrink step by step until the line fits: shorter bars, then no reset times. */
+.usage.fit1 .u-bar { width: 24px; } .usage.fit2 { gap: 9px; } .usage.fit2 .u-reset { display: none; }
+.usage.fit3 .u-bar { width: 16px; }
 .new-pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 110px; border: 0; border-radius: 16px; background: var(--accent); color: #fff; padding: 6px 14px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
 
 /* Let grid and flex children shrink; wide content scrolls inside its own block. */

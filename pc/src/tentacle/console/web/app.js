@@ -53,6 +53,18 @@
       "sentWaiting": "Typed into the terminal, waiting for Claude to read it",
       "sentBusy": "Typed into the terminal; Claude will read it after the current step",
       "dismiss": "Hide",
+      "force": "Interrupt & send",
+      "usageAria": "Usage of this session's account",
+      "usageTip": "{label}: {pct}% used",
+      "usageReset": ", resets in {d}",
+      "usageStale": " (cached more than an hour ago)",
+      "usageCtx": "Context: {pct}% of this session's window used",
+      "forceTitle": "Interrupt and send now?",
+      "forceBody": "Claude stops the current step and reads your waiting message right away. A command that is still running keeps going in the background.",
+      "forceGo": "Interrupt and send",
+      "forcing": "Interrupting…",
+      "forceIdle": "The session is not busy; Claude will read the message in a moment.",
+      "forceError": "Could not interrupt: {error}",
       "queuedBusy": "Queued in the session; Claude will read it after the current step",
       "queuedReady": "Received by the session; processing shortly",
       "retry": "Retry",
@@ -231,6 +243,18 @@
       "sentWaiting": "已送进终端，等 Claude 读到",
       "sentBusy": "已送进终端，Claude 这一步结束后读到",
       "dismiss": "隐藏",
+      "force": "打断并发送",
+      "usageAria": "这个会话所用账号的额度",
+      "usageTip": "{label}：已用 {pct}%",
+      "usageReset": "，{d} 后重置",
+      "usageStale": "（一小时前的缓存）",
+      "usageCtx": "上下文：本会话已用 {pct}%",
+      "forceTitle": "打断并立即发送？",
+      "forceBody": "Claude 会停下当前这一步，马上读你排队的消息。还在跑的命令会转到后台继续。",
+      "forceGo": "打断并发送",
+      "forcing": "正在打断…",
+      "forceIdle": "会话现在不忙，Claude 马上会读到这条消息。",
+      "forceError": "没能打断：{error}",
       "queuedBusy": "已进入会话的待处理队列，Claude 这一步结束后读到",
       "queuedReady": "会话已收到，马上处理",
       "retry": "重试",
@@ -529,6 +553,7 @@
     else if (m.t === "events") { if (m.key === S.cur) addEvents(m.events, "live"); }
     else if (m.t === "pending") applyList(m.key, m.items);
     else if (m.t === "agents") { if (m.key === S.cur) setAgents(m.agents, m.now); }
+    else if (m.t === "usage") { if (m.key === S.cur) setUsage(m.usage); }
     else if (m.t === "reply") {
       const w = S.waits.get(m.rid);
       if (!w) return;
@@ -601,7 +626,8 @@
     const via = $("#via"), writable = canSend();
     if (!writable || !via.classList.contains("err")) {
       if (!writable) via.classList.remove("err");
-      via.textContent = writable ? t("tmuxHint") : s || unknown ? t("viewOnly") : "";
+      if (writable && S.usage) { via.innerHTML = usageHTML(S.usage); fitUsage(); }
+      else via.textContent = writable ? t("tmuxHint") : s || unknown ? t("viewOnly") : "";
     }
     for (const id of ["input", "attach", "send", "expand", "file-img", "file-any"]) $("#" + id).disabled = !writable;
     if (!writable) { attachMenu(false); if ($("#composer").classList.contains("full")) setFull(false); }
@@ -609,6 +635,7 @@
 
   function select(key, fromHash) {
     if (S.cur !== null) S.drafts[S.cur] = $("#input").value;
+    S.usage = null;
     S.cur = key; S.lastName = "";
     S.ev = new Map(); S.minSeq = null; S.more = false; S.details = new Map(); S.dom = new Map();
     S.agents = []; S.agentsOpen = false; renderAgents();
@@ -673,7 +700,7 @@
       S.more = d.more;
       addEvents(d.events, initial ? "initial" : "older");
       if (initial) applyList(key, d.pending || []);
-      if (initial) setAgents(d.agents || [], d.now);
+      if (initial) { setAgents(d.agents || [], d.now); setUsage(d.usage || null); }
     } catch (e) {
       if (key === S.cur) { $("#empty").hidden = false; $("#empty").textContent = t("historyError", { error: e.message }); }
     } finally {
@@ -1122,7 +1149,7 @@
   }
   function pendingHTML(it) {
     const s = curSess(), busy = s && s.status === "busy";
-    const B = (act, label, main) => `<button type="button" class="pbtn${main ? " main" : ""}"${["flush", "retry", "resend"].includes(act) && !canSend() ? " disabled" : ""} data-act="${act}">${label}</button>`;
+    const B = (act, label, main) => `<button type="button" class="pbtn${main ? " main" : ""}"${["flush", "retry", "resend", "force"].includes(act) && !canSend() ? " disabled" : ""} data-act="${act}">${label}</button>`;
 
     let st = "", btns = "";
     switch (it.state) {
@@ -1130,8 +1157,8 @@
       case "recalling": st = t("recalling"); break;
       case "hold": st = `<span data-left="${esc(it.cid)}"></span>`; btns = B("recall", t("recall"), 1) + B("flush", t("flush")); break;
       case "sending": st = t("sending"); break;
-      case "sent": st = busy ? t("sentBusy") : t("sentWaiting"); btns = B("dismiss", t("dismiss")); break;
-      case "queued": st = busy ? t("queuedBusy") : t("queuedReady"); btns = B("dismiss", t("dismiss")); break;
+      case "sent": st = busy ? t("sentBusy") : t("sentWaiting"); btns = (busy ? B("force", t("force"), 1) : "") + B("dismiss", t("dismiss")); break;
+      case "queued": st = busy ? t("queuedBusy") : t("queuedReady"); btns = (busy ? B("force", t("force"), 1) : "") + B("dismiss", t("dismiss")); break;
       case "failed": st = t("sendError", { error: esc(it.error || "") }); btns = B("retry", t("retry"), 1) + B("restore", t("restore")); break;
       case "rejected": st = t("sendError", { error: esc(it.error || "") }); btns = B("restore", t("restore"), 1) + B("forget", t("forget")); break;
       case "lost": st = esc(it.error || ""); btns = B("resend", t("resend"), 1) + B("restore", t("restore")) + B("forget", t("forget")); break;
@@ -1159,9 +1186,10 @@
     const it = S.items.get(b.closest("[data-cid]").dataset.cid);
     if (!it) return;
     const act = b.dataset.act;
-    if (["flush", "retry", "resend"].includes(act) && !canSend()) return;
+    if (["flush", "retry", "resend", "force"].includes(act) && !canSend()) return;
     it.note2 = "";
     if (act === "recall") return recallItem(it);
+    if (act === "force") return askForce(it);
     if (act === "forget") { S.items.delete(it.cid); return renderPending(); }
     if (act === "restore") {
       if (it.state === "failed") req("dismiss", { key: it.key, cid: it.cid }, 10000).catch(() => {});
@@ -1176,6 +1204,33 @@
     b.disabled = true;
     try { await req(act, { key: it.key, cid: it.cid }, 10000); }    // Flush, retry, and dismiss results arrive in pending-list updates.
     catch (err) { it.note2 = t("actionError", { action: b.textContent, error: err.message }); renderPending(); }
+  });
+  // "Send now": one tap, then a short confirmation, because it interrupts the session's current step.
+  const fsDlg = $("#force-dlg");
+  let fsItem = null;
+  function askForce(it) {
+    fsItem = it;
+    $("#fs-err").textContent = "";
+    const go = $("#fs-go");
+    go.disabled = false; go.textContent = t("forceGo");
+    fsDlg.showModal(); layerOpen("force-dlg", () => closeDlg(fsDlg));
+    $("#fs-cancel").focus();
+  }
+  $("#fs-cancel").addEventListener("click", () => closeDlg(fsDlg));
+  $("#force-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const it = fsItem;
+    if (!it) return closeDlg(fsDlg);
+    const go = $("#fs-go");
+    go.disabled = true; go.textContent = t("forcing");
+    try {
+      const d = await req("force", { key: it.key, cid: it.cid }, 15000);
+      closeDlg(fsDlg);
+      if (d && d.how === "idle") { it.note2 = t("forceIdle"); renderPending(); }
+    } catch (err) {
+      $("#fs-err").textContent = t("forceError", { error: err.message });
+      go.disabled = false; go.textContent = t("forceGo");
+    }
   });
   // Restore text only after the agent confirms that the held message was recalled.
   async function recallItem(it) {
@@ -1415,6 +1470,43 @@
   // latest activity and how long they have run, and the finished ones collapsed below.
   // Times come from the computer's clock; `skew` maps them onto this device's clock.
   S.agents = []; S.agentsOpen = false; S.agentsFinishedOpen = false; S.agentSkew = 0;
+  // ---------- Usage bars (the footer line under the input) ----------
+  // The same bars as the owner's Token Tracker status line, for the account of the session in view:
+  // 5-hour and weekly limits, the per-model weekly bucket and this session's context use.
+  // Errors and "view only" notes still take the line when they apply.
+  function setUsage(u) {
+    S.usage = u && ((u.limits && u.limits.length) || u.ctx != null) ? u : null;
+    renderHead();
+  }
+  function fitUsage() {
+    const u = document.querySelector("#via .usage");
+    if (!u) return;
+    u.classList.remove("fit1", "fit2", "fit3");
+    for (const c of ["fit1", "fit2", "fit3"]) {
+      if (u.scrollWidth <= u.clientWidth) break;
+      u.classList.add(c);
+    }
+  }
+  window.addEventListener("resize", fitUsage);
+  function usageDur(sec) {
+    if (sec >= 86400) return `${Math.floor(sec / 86400)}d${Math.floor(sec % 86400 / 3600)}h`;
+    if (sec >= 3600) return `${Math.floor(sec / 3600)}h${Math.floor(sec % 3600 / 60)}m`;
+    if (sec >= 60) return `${Math.floor(sec / 60)}m`;
+    return `${sec}s`;
+  }
+  function usageHTML(u) {
+    const item = (label, pct, left, stale, tip) => {
+      const p = Math.max(0, Math.min(100, pct)), lvl = p < 50 ? "ok" : p < 80 ? "mid" : "high";
+      return `<span class="u-item u-${lvl}" title="${esc(tip)}"><b>${esc(label)}</b><i class="u-bar"><i style="width:${p.toFixed(0)}%"></i></i>`
+        + `<span>${p.toFixed(0)}%${stale ? "~" : ""}</span>${left != null ? `<span class="u-reset">${usageDur(left)}</span>` : ""}</span>`;
+    };
+    const parts = u.limits.map((x) => item(x.label, x.pct, x.left, x.stale,
+      t("usageTip", { label: x.label, pct: x.pct.toFixed(0) }) + (x.left != null ? t("usageReset", { d: usageDur(x.left) }) : "")
+      + (x.stale ? t("usageStale") : "")));
+    if (u.ctx != null) parts.push(item("Ctx", u.ctx, null, false, t("usageCtx", { pct: u.ctx.toFixed(0) })));
+    return `<span class="usage" role="group" aria-label="${esc(t("usageAria"))}">${parts.join("")}</span>`;
+  }
+
   function setAgents(list, now) {
     S.agents = Array.isArray(list) ? list : [];
     if (typeof now === "number") S.agentSkew = Date.now() - now;

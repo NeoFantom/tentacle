@@ -1,6 +1,19 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "Alert history is now a proper screen: alerts from your computer as cards grouped by day, each with a coloured level tag; tap one for the full text. It opens from the new “!” button at the top right.",
+        "The Settings tab now has a real gear icon.",
+        "In the console, a message waiting behind a long step can be sent right away with “Interrupt & send”, and the line under the input box shows the account's usage bars (5-hour, weekly, Fable, context)."
+      ],
+      "zh": [
+        "提醒记录改成了正式的页面：电脑发来的提醒按天分组成卡片，带彩色的级别标签，点一下看全文；从右上角新的“!”按钮进入。",
+        "“设置”标签换成了真正的齿轮图标。",
+        "控制台里，排在长任务后面的消息可以点“打断并发送”马上送达；输入框下面那一行改成显示账号用量条（5 小时、每周、Fable、上下文）。"
+      ]
+    },
+    {
       "version": "0.14.0",
       "en": [
         "The phone side now works like a normal app: Home shows whether everything is working and what you share, and Connect, Improve and Settings each have their own tab at the bottom.",

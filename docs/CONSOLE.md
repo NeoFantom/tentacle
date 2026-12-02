@@ -166,7 +166,7 @@ there are and opens the session list, with a dot when the phone side needs
 attention; the computer's name sits right of the ball and ⋯ holds "Collapse
 all" and "Exit". On the phone face the pill shows the file service's state
 (running, stopped, failed; its dot turns amber while something needs fixing)
-and returns to Home; the bell at the right opens the alert inbox.
+and returns to Home; the alert button (! in a circle) at the right opens the alert history.
 
 Inside the app:
 
@@ -213,6 +213,40 @@ the agent stay on the page and are sent when it reconnects; each carries an id,
 so a resend is never typed twice. Attachments (up to 10 per message, about
 30 MB) are saved under `upload_dir` (default `<data_dir>/console-uploads/`) and
 their paths are appended to the message for Claude to read.
+
+While Claude is busy with a long step, a typed-in message waits in the
+session's queue ("Claude will read it after the current step"). **Interrupt &
+send** on that bubble (after a short confirmation) makes it read the queue now,
+the way you would at the keyboard: the agent looks at the pane and presses
+Claude Code's own "send now" chord (`ctrl+x ctrl+s`, shown under queued input;
+it stops the current step and a running command continues in the background),
+or Escape where that chord is not offered. It never re-types the message: if an
+older Claude Code put the interrupted queue back into the input box, the agent
+presses Enter once. A session that is not working at all is left alone.
+
+### Usage bars
+
+The line under the input box shows the account's usage the way a Claude Code
+status line does: the 5-hour and weekly limits, a per-model weekly bucket (for
+example Fable) with time to reset, and this session's context use. Claude Code
+gives these numbers only to its status-line command, so the agent reads
+snapshots that the status line saves: set `usage_dir` in `[console.agent]` to a
+folder where your status-line script writes one `<session id>.json` per
+session:
+
+```json
+{"v": 1, "session_id": "…", "config_dir": "/home/you/.claude", "at": 1700000000,
+ "rate_limits": {"five_hour": {"used_percentage": 31, "resets_at": 1700003600},
+                 "seven_day": {"used_percentage": 11, "resets_at": 1700500000}},
+ "scoped": {"label": "Fable", "used_percentage": 40, "resets_at": 1700500000, "stale": false},
+ "context": {"used_percentage": 20}}
+```
+
+Limits belong to the account (`config_dir`), so the newest snapshot of any
+session of that account is used; context use comes from the session's own
+snapshot. Only these numbers are read and sent to the page. Without
+`usage_dir` (or before a snapshot exists) the line keeps its usual hint, and
+errors or "view only" notes still take the line when they apply.
 
 ## Background sessions and launch commands
 
@@ -323,13 +357,15 @@ the list until the agent is updated.
 
 JSON text frames over WebSocket. Page → relay: `sub` (keys of sessions being
 viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
-`flush`, `retry`, `dismiss`, `dirs`, `spawn` (`mode` = `background` or
+`flush`, `retry`, `dismiss`, `force`, `dirs`, `spawn` (`mode` = `background` or
 `window`), `kill`. The relay assigns an id,
 forwards to the agent, and routes the agent's `reply` back (or a `transient`
 error when the agent is offline or does not answer). Agent → relay:
 `hello` (`name`, the computer's display name; relayed in the page's `agent`
-status), `sessions` (the full list, broadcast), `events`, `pending` and `agents`
-(sub-agent list with the computer's `now`; only to pages viewing that session). HTTP: `GET <base>api/me`, `GET <base>api/login` with
+status), `sessions` (the full list, broadcast), `events`, `pending`, `agents`
+(sub-agent list with the computer's `now`) and `usage` (the usage bars; also in
+the first `history` reply), the last four only to pages viewing that session.
+`force` (with `cid`) replies `{"how": "send-now" | "interrupt" | "idle"}`. HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an
 `Origin` matching the host) and `<base>agent` (`Authorization: Bearer <token>`).

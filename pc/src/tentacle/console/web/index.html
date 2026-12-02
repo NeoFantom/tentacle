@@ -124,6 +124,15 @@
   </form>
 </dialog>
 
+<dialog id="force-dlg" class="dlg">
+  <form id="force-form" method="dialog">
+    <h2 data-i18n="forceTitle">Interrupt and send now?</h2>
+    <p class="dlg-note" data-i18n="forceBody">Claude stops the current step and reads your waiting message right away. A command that is still running keeps going in the background.</p>
+    <p id="fs-err" class="err"></p>
+    <div class="dlg-btns"><button type="button" id="fs-cancel" class="ghost" data-i18n="cancel">Cancel</button><button type="submit" id="fs-go" data-i18n="forceGo">Interrupt and send</button></div>
+  </form>
+</dialog>
+
 <dialog id="exit-dlg" class="dlg">
   <form id="exit-form" method="dialog">
     <h2 id="ex-title" data-i18n="exitSessionQuestion">Exit this session?</h2>
