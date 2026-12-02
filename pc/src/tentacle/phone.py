@@ -161,6 +161,8 @@ class PhoneClient:
                 message = str(payload.get("message") or payload.get("error") or message)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             pass
+        finally:
+            exc.close()     # Python 3.14 warns (on stderr) about an HTTPError left open
         return PhoneError(code, message, exc.code)
 
     def _open(
