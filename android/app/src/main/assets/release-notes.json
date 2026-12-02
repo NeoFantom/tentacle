@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "Notifications now match the app icon and flip ball, with a broader amoeba head tapering into a spirit-like tail."
+      ],
+      "zh": [
+        "通知栏图标现与应用图标和翻转小球保持一致，阿米巴造型改为上大下小、带有灵魂般飘逸的尾部。"
+      ]
+    },
+    {
       "version": "0.15.2",
       "en": [
         "Opening a sharing item on Home now keeps you on Home, and Back returns to its overview.",
