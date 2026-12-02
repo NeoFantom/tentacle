@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.14.0",
       "en": [
         "The phone side now works like a normal app: Home shows whether everything is working and what you share, and Connect, Improve and Settings each have their own tab at the bottom.",
         "Settings is a tidy list: each row shows its current value and opens its own page.",
