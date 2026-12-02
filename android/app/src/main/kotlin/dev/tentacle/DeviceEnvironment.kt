@@ -19,6 +19,13 @@ object DeviceEnvironment {
     val deviceName: String get() = deviceName(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
     val timezoneId: String get() = TimeZone.getDefault().id
 
+    /** The name the owner gave this phone in system settings ("About phone → Device name"), if any. */
+    fun ownerName(context: Context): String? = if (Build.VERSION.SDK_INT >= 25) {
+        runCatching {
+            android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    } else null
+
     internal fun deviceName(manufacturer: String, model: String): String {
         val maker = manufacturer.trim()
         val product = model.trim()

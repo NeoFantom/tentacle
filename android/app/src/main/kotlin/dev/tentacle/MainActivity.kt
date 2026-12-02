@@ -716,7 +716,10 @@ class MainActivity : Activity() {
 
     private fun buildScreen() {
         phoneTopBar = FaceTopBar(this).apply {
-            setName(DeviceEnvironment.deviceName, getString(R.string.phone_name_description, DeviceEnvironment.deviceName))
+            // The owner's own name for the phone reads best; a long model code falls back to "This phone".
+            val shown = DeviceEnvironment.ownerName(this@MainActivity) ?: DeviceEnvironment.deviceName
+            setName(shown, getString(R.string.phone_name_description, DeviceEnvironment.deviceName),
+                fallback = getString(R.string.this_phone_short))
             setAlerts(getString(R.string.notify_inbox_action), false) { openInbox() }
         }
         pageHost = FrameLayout(this)

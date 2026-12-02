@@ -428,4 +428,5 @@
     <string name="notify_empty_text">电脑发给这台手机的提醒会显示在这里。</string>
     <string name="notify_expand_hint">点按展开全文</string>
     <string name="notify_collapse_hint">点按收起</string>
+    <string name="this_phone_short">这台手机</string>
 </resources>

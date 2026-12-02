@@ -144,7 +144,8 @@ shapes, neutrals and header structure (a status pill, the device's name),
 with one accent each. The console is **the computer** — orange-yellow, a
 monitor glyph and the computer's name (`display_name` in `[console.agent]`,
 default the host name). The native screens are **this phone** — blue with green
-status, a phone glyph and the device's maker and model.
+status, a phone glyph and the name you gave the phone in system settings (or
+its model), shown as "This phone" when that does not fit next to the ball.
 
 In the app the two are the two faces of one card with the same 60 dp top bar:
 a pill on the left that says what is running on this face and opens its

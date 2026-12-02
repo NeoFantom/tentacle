@@ -124,10 +124,46 @@ internal class FaceTopBar(context: Context, private val computer: Boolean = fals
         }
     }
 
-    /** The face's name, shown immediately right of the ball. */
-    fun setName(value: String, description: String = value) {
-        name.text = value
+    /**
+     * The face's name, shown immediately right of the ball. When [value] does not fit its
+     * column even at a slightly smaller size, [fallback] (a short generic name) is shown
+     * instead; TalkBack always reads [description].
+     */
+    fun setName(value: String, description: String = value, fallback: String? = null) {
         name.contentDescription = description
+        nameChoice = listOfNotNull(value, fallback).distinct()
+        name.textSize = 15f
+        name.text = value
+        name.requestLayout()
+    }
+
+    private var nameChoice: List<String> = emptyList()
+
+    /** Pick the first name that fits: full size, then 13sp, then the fallback. */
+    private fun fitName() {
+        val width = name.width - name.paddingLeft - name.paddingRight
+        if (width <= 0 || nameChoice.isEmpty()) return
+        val paint = android.text.TextPaint(name.paint)
+        val density = resources.displayMetrics.scaledDensity
+        for (candidate in nameChoice) {
+            for (size in floatArrayOf(15f, 13f)) {
+                paint.textSize = size * density
+                if (paint.measureText(candidate) <= width) {
+                    if (name.text.toString() != candidate || name.textSize != size * density) {
+                        name.textSize = size
+                        name.text = candidate
+                    }
+                    return
+                }
+            }
+        }
+        val last = nameChoice.last()
+        if (name.text.toString() != last) { name.textSize = 13f; name.text = last }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed || name.layout?.getEllipsisCount(0)?.let { it > 0 } == true) post { fitName() }
     }
 
     /** The status pill. [onClick] opens this face's overview; null makes it inert. */

@@ -1,6 +1,11 @@
 {
   "notes": [
     {
+      "version": "0.15.1",
+      "en": ["The top bar now shows the name you gave your phone, or “This phone” when a long model name would not fit."],
+      "zh": ["顶栏改为显示你给手机起的名字；型号太长放不下时显示“这台手机”，不再被截断。"]
+    },
+    {
       "version": "0.15.0",
       "en": [
         "Alert history is now a proper screen: alerts from your computer as cards grouped by day, each with a coloured level tag; tap one for the full text. It opens from the new “!” button at the top right.",

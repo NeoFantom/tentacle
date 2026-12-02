@@ -428,4 +428,5 @@
     <string name="notify_empty_text">Alerts your computer sends to this phone appear here.</string>
     <string name="notify_expand_hint">Tap to show the full text</string>
     <string name="notify_collapse_hint">Tap to collapse</string>
+    <string name="this_phone_short">This phone</string>
 </resources>
