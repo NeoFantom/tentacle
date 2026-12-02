@@ -1,4 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FF808080" android:pathData="M5,2h14v20H5zM7,4v5h10V4zM7,11v5h10v-5zM10,18v2h4v-2z" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All notification types use the same transparent mark as the launcher and flip ball. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_flip_phone_ghost" />
+</layer-list>
