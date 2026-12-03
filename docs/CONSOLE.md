@@ -289,9 +289,10 @@ background sessions run at once. Attach to one in a terminal with
 When the agent runs as a systemd service, the background tmux server is started
 in its own scope, so restarting the agent does not end background sessions.
 
-**Open a window on the computer** (shown when `window_command` is set) starts
-the launch command in a new terminal window on the computer instead, so you can
-continue at the keyboard later. `window_command` is a list of arguments with
+**Foreground (on the computer's screen)** (shown when `window_command` is set)
+starts the launch command in a terminal on the computer instead, so a session
+started from the phone is also on the computer's screen and you can continue at
+the keyboard later. `window_command` is a list of arguments with
 placeholders: `{cwd}`, `{script}` (a small shell script the agent writes that
 changes into the directory, exports a one-time marker and runs the launch
 command with the optional first message; it deletes itself) and `{command}`
@@ -299,9 +300,31 @@ command with the optional first message; it deletes itself) and `{command}`
 
 ```toml
 window_command = ["gnome-terminal", "--working-directory={cwd}", "--", "bash", "-i", "{script}"]
-# Windows Terminal from WSL (profile and distribution names as shown in Windows Terminal / `wsl -l`):
+# Windows Terminal from WSL: a new tab in the most recently used window (-w 0; it opens a window if
+# there is none). Profile and distribution names as shown in Windows Terminal / `wsl -l`.
+window_command = ["wt.exe", "-w", "0", "new-tab", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--", "bash", "-i", "{script}"]
+# The same, but every session in a new window:
 window_command = ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
 ```
+
+`wt.exe` needs WSL interop, and interop is usually missing for programs that
+systemd starts (the agent as a service), or turned off in `/etc/wsl.conf`. Then
+point `window_command` at your own small script (`["/path/open-tab.sh",
+"{script}"]`) that reaches Windows another way, for example over SSH to the
+Windows OpenSSH server: an SSH login has no desktop, but a scheduled task
+created with `/IT` (interactive only) runs on the desktop of the logged-on user:
+
+```sh
+#!/bin/sh
+# open-tab.sh <script>: a Windows Terminal tab on the desktop, from WSL without interop
+tr="C:\\Users\\you\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe -w 0 new-tab -p Ubuntu -- wsl.exe -d Ubuntu -- bash -i $1"
+exec 9>/tmp/open-tab.lock; flock 9   # one task definition at a time
+ssh windows-host "schtasks /create /f /it /sc once /st 00:00 /tn console-tab /tr \"$tr\" >nul && schtasks /run /tn console-tab"
+sleep 2                              # let the task start before the next call redefines it
+```
+
+(Task Scheduler does not resolve the `wt.exe` app alias by name; give its full
+path.)
 
 `bash -i <script>` reads `~/.bashrc` first, so shell functions work as launch
 commands. The agent finds the new Claude Code process by the marker in its

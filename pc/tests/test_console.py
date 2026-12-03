@@ -488,6 +488,40 @@ class WindowTests(unittest.TestCase):
         cfg = config.from_dict({"console": {"agent": {"window_command": ["xterm", "-e", "bash", "-i", "{script}"]}}})
         self.assertEqual(cfg.console.agent.window_command[-1], "{script}")
 
+    def test_documented_window_commands_are_valid(self):
+        """Every window_command example in docs/CONSOLE.md loads as configuration."""
+        doc = (Path(__file__).resolve().parents[2] / "docs" / "CONSOLE.md").read_text(encoding="utf-8")
+        examples = [line for line in doc.splitlines() if line.startswith("window_command = [")]
+        self.assertGreaterEqual(len(examples), 3)
+        for line in examples:
+            cmd = tomllib.loads(line)["window_command"]
+            cfg = config.from_dict({"console": {"agent": {"window_command": cmd}}})
+            self.assertEqual(cfg.console.agent.window_command, cmd)
+
+
+class WebPageTests(unittest.TestCase):
+    WEB = Path(windows.__file__).resolve().parent / "web"
+
+    def test_in_app_drawer_starts_below_the_bar(self):
+        """In the Tentacle app the top bar stays above the session drawer; the drawer must start below it,
+        or the bar covers the drawer's header with "+ New session"."""
+        import re
+        css = (self.WEB / "app.css").read_text(encoding="utf-8")
+        bar = re.search(r"^\.app-bar \{[^}]*?\bheight: (\d+)px", css, re.M)
+        drawer = re.search(r"^\.in-app \.side \{[^}]*?\btop: (\d+)px", css, re.M)
+        self.assertIsNotNone(bar)
+        self.assertIsNotNone(drawer, "the in-app drawer has no offset below the bar")
+        self.assertEqual(drawer.group(1), bar.group(1))
+        html = (self.WEB / "index.html").read_text(encoding="utf-8")
+        head = html[html.index('<header class="side-head">'):]
+        self.assertIn('id="new-sess"', head[:head.index("</header>")])
+
+    def test_strings_have_both_languages(self):
+        """The mode labels exist in English and Chinese."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        for key in ("modeBackground", "modeWindow", "newWindowNote", "newSessionTitle"):
+            self.assertEqual(js.count(f'"{key}":'), 2, key)
+
 
 @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
 class HookTests(unittest.TestCase):

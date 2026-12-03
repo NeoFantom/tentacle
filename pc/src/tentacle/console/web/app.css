@@ -417,3 +417,6 @@ html, body { overflow-x: hidden; }
 .in-app .conv-head .menu, .in-app .conv-head .conv-tools { display: none !important; }
 .in-app .conv-head { padding-top: 8px; }
 .in-app .phone-pill { top: 68px; }   /* never over the flip ball in the bar's centre */
+/* The bar stays on top while the session drawer is open; start the drawer below it so the drawer's header
+   ("+ New session") is not hidden under the bar. Only matters where the drawer is fixed (narrow layout). */
+.in-app .side { top: 60px; }

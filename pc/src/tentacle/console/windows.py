@@ -9,7 +9,8 @@ Claude Code process by that marker in its environment.
 
 Examples:
   ["gnome-terminal", "--working-directory={cwd}", "--", "bash", "-i", "{script}"]
-  ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
+  ["wt.exe", "-w", "0", "new-tab", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--", "bash", "-i", "{script}"]
+    (a tab in the most recent Windows Terminal window; WSL without interop: see docs/CONSOLE.md)
 `bash -i <script>` reads ~/.bashrc first, so shell functions work as launch commands.
 """
 from __future__ import annotations

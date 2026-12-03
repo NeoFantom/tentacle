@@ -27,7 +27,7 @@
   <aside id="side" class="side">
     <header class="side-head">
       <span class="brand"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="brand-txt"><span id="computer-name" class="computer-name" data-i18n="thisComputer">This computer</span><span class="brand-sub" data-i18n="productName">Claude Code console</span></span></span>
-      <span class="side-head-r"><button id="new-sess" class="link new-sess" data-i18n="newSession" data-i18n-title="newSessionTitle" title="Start a new Claude Code session in the background">+ New session</button><span id="agent-dot" class="agent-dot" data-i18n-title="localAgent" title="Local agent"></span></span>
+      <span class="side-head-r"><button id="new-sess" class="link new-sess" data-i18n="newSession" data-i18n-title="newSessionTitle" title="Start a new Claude Code session, in the background or on the computer's screen">+ New session</button><span id="agent-dot" class="agent-dot" data-i18n-title="localAgent" title="Local agent"></span></span>
     </header>
     <div id="agent-banner" class="banner" data-i18n="agentOfflineBanner" hidden>The local agent is offline: the computer may be off, asleep, or disconnected.</div>
     <ul id="sessions" class="sessions"></ul>
@@ -111,8 +111,8 @@
   <form id="new-form" method="dialog">
     <h2 data-i18n="newSession">New session</h2>
     <div id="ns-mode" class="ns-mode" hidden>
-      <label><input type="radio" name="ns-mode" value="background" checked> <span data-i18n="modeBackground">In the background</span></label>
-      <label><input type="radio" name="ns-mode" value="window"> <span data-i18n="modeWindow">Open a window on the computer</span></label>
+      <label><input type="radio" name="ns-mode" value="background" checked> <span data-i18n="modeBackground">Background</span></label>
+      <label><input type="radio" name="ns-mode" value="window"> <span data-i18n="modeWindow">Foreground (on the computer's screen)</span></label>
     </div>
     <label id="ns-host-row" hidden><span data-i18n="computer">Computer</span><select id="ns-host"></select></label>
     <p id="ns-note" class="dlg-note" data-i18n="newSessionNote">Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.</p>
