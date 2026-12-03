@@ -23,6 +23,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.util.Linkify
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -1118,6 +1119,8 @@ class MainActivity : Activity() {
                 setPadding(dp(20), dp(12), dp(20), dp(12))
                 setTextColor(color(R.color.text_primary))
                 setTextIsSelectable(true)
+                // The computer puts the request's tracking-issue link first; make it tappable.
+                Linkify.addLinks(this, Linkify.WEB_URLS)
             }
             AlertDialog.Builder(this).setTitle(R.string.requests_details)
                 .setView(ScrollView(this).apply { addView(detailText) })

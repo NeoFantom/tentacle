@@ -22,6 +22,9 @@ PHONE_TEXTS = {
     'closed': (
         'The maintainer closed this request without merging it.',
         '维护者关闭了这个请求，未合并更改。'),
+    'issue': (
+        'Tracking issue: {url}',
+        '跟踪 issue：{url}'),
     'fork': (
         'This change only suits your own setup and needs your own fork. Configure it with tentacle requests setup --fork-repo PATH.',
         '此更改只适合你的个人使用方式，需要你自己的 fork。请运行 tentacle requests setup --fork-repo PATH 进行配置。'),
@@ -33,6 +36,14 @@ def phone_text(key: str, text: str, **values) -> str:
     letters = [c for c in text if unicodedata.category(c)[0] in 'LN']
     cjk = sum(any(lo <= ord(c) <= hi for lo, hi in CJK_RANGES) for c in letters)
     return PHONE_TEXTS[key][bool(letters) and cjk > len(letters) / 2].format(**values)
+
+
+def with_issue(message: str, issue: dict | None) -> str:
+    """Put the tracking issue link first so it survives the phone's two-line preview."""
+    if not issue:
+        return message[:1000]
+    prefix = issue['url'] + ' · '
+    return (prefix + message[:1000 - len(prefix)]) if message else issue['url'][:1000]
 
 
 def load_prs(path: Path) -> list[dict]:
@@ -61,6 +72,8 @@ def load_prs(path: Path) -> list[dict]:
                                       or not isinstance(item.get('message'), str)
                                       or 'pending_since' not in item):
                 raise ValueError('invalid pending outcome')
+            if 'issue_url' in item and not isinstance(item['issue_url'], str):
+                raise ValueError('invalid issue link')
             if 'superseded' in item and type(item['superseded']) is not bool:
                 raise ValueError('invalid retry marker')
         return entries
@@ -111,18 +124,30 @@ class PrFlow:
         head = branch if destination == push_name else push_name.split('/')[0] + ':' + branch
         message = self.clean(message)
         quoted = '\n'.join('> ' + line for line in self.clean(request['text']).splitlines())
-        body = (message + '\n\nUntrusted phone request:\n\n' + quoted
+        issue = self.load_issue(folder)
+        # Refs, not Fixes: the issue closes when the change is released, not when it merges.
+        issue_ref = (f"Refs #{issue['number']}\n\n" if issue and issue['repo'] == destination else
+                     f"Refs {issue['url']}\n\n" if issue else '')
+        from .requests_issue import issue_marker
+        body = (message + '\n\n' + issue_ref + 'Untrusted phone request:\n\n' + quoted
                 + f"\n\nRequest id: {request['id']}\nKind: {request['kind']}\n\n"
-                + f"<!-- tentacle-request:v1 id={request['id']} -->\n")
+                + f"<!-- tentacle-request:v1 id={request['id']} -->\n"
+                + (issue_marker(issue['number']) + '\n' if issue and issue['repo'] == destination else ''))
         url = gh.call('pr', 'create', '--repo', destination, '--head', head,
                       '--base', base_branch, '--title', 'Request: ' + plain(message)[:90], '--body', body)
         match = re.search(r'/pull/(\d+)\s*$', url)
         if not match:
             raise RequestFailure('GitHub CLI did not return a pull request URL; check the pushed branch before retrying.')
         now = time.time()
-        entries.append(dict(id=request['id'], repo=destination, number=int(match[1]), url=url,
-                            text=request['text'], created_at=now, checked_at=0))
+        entry = dict(id=request['id'], repo=destination, number=int(match[1]), url=url,
+                     text=request['text'], created_at=now, checked_at=0)
+        if issue:
+            entry['issue_url'] = issue['url']
+        entries.append(entry)
         write_json(path, dict(prs=entries))
+        state = json.loads((folder / 'state.json').read_text(encoding='utf-8'))
+        state['pr_url'] = url.strip()
+        write_json(folder / 'state.json', state)
         return phone_text('sent', request['text'], url=url)
 
     def follow_up(self) -> None:
@@ -168,7 +193,9 @@ class PrFlow:
                                                      and capabilities.get('followup') is True)
                 if supported:
                     try:
-                        self.client.update_request(item['id'], item['outcome'], self.clean(item['message'])[:1000])
+                        issue = {'url': item['issue_url']} if item.get('issue_url') else None
+                        self.client.update_request(item['id'], item['outcome'],
+                                                   with_issue(self.clean(item['message']), issue))
                     except PhoneError as exc:
                         if exc.status == 404:
                             retained.pop()  # Phone retained only its newest 20 requests.

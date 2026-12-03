@@ -87,6 +87,6 @@ unclear request or unfound bug cause it starts with `Failed:`.
   release after approval.
 
 Computer-side CLI and implementer prompting live in
-`pc/src/tentacle/requests_cmd.py`; Git/GitHub helpers, PR follow-up and
-maintainer review live in `requests_git.py`, `requests_pr.py` and
-`requests_review.py`. Configuration lives in `pc/src/tentacle/config.py`.
+`pc/src/tentacle/requests_cmd.py`; Git/GitHub helpers, PR follow-up, request
+issues and maintainer review live in `requests_git.py`, `requests_pr.py`,
+`requests_issue.py` and `requests_review.py`. Configuration lives in `pc/src/tentacle/config.py`.

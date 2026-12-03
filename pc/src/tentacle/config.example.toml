@@ -75,9 +75,16 @@ hotwords = []                  # funasr only: hotword list (names, project terms
 command = []                   # backend="command": argv template, placeholders {input} {output}
 
 [requests]
-# No agent command is supplied by default. Configure one with
-# `tentacle requests setup --command "..."`; the watcher refuses to run without it.
+# The computer that runs `tentacle requests watch` with this section handles the phone's
+# requests; nothing on the phone names a computer. No agent command is supplied by default.
+# Configure one with `tentacle requests setup --command "..."`; the watcher refuses to run
+# without it. The prompt arrives on stdin and in {prompt_file}; the agent writes {result_file}.
+# Examples: "codex exec --dangerously-bypass-approvals-and-sandbox -"
+#           "claude -p --permission-mode bypassPermissions"
+#           "/path/to/my-agent-wrapper.sh"
 command = ""
+handler = ""                  # machine id that may run the watcher (see [console.agent] machine_id);
+                              # empty = any computer with this config. Guards a config shared by several computers.
 shell = ["bash", "-lc"]        # use ["bash", "-ic"] for a function from interactive bash startup
 repo = ""
 # Optional branch/PR routing. `base` empty discovers the remote default branch.
@@ -87,6 +94,7 @@ pr_repo = ""                  # example: "owner/tentacle"; empty resolves from p
 fork_repo = ""                # example: "/path/to/personal-tentacle"; separate checkout
 fork_release = ""             # example: "scripts/release-personal.sh"
 review_command = ""           # example: "review-agent --read-only"; empty disables watch reviews
+issues = false                # true: each request gets a GitHub issue on pr_repo (also picked by review_command)
 release = ""                  # required for maintainer merges; example: "scripts/release.sh"
 test = ""                      # empty skips an extra watcher-run test command
 # The test command also runs in fresh review worktrees (maintainer mode), so it must not

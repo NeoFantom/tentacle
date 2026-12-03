@@ -207,6 +207,87 @@ class RequestWatcherTests(unittest.TestCase):
         self.assertEqual(prompt.count("Read AGENTS.md first and follow it."), 2)
         self.assertIn("Do NOT push and do NOT release", prompt)
 
+    def set_gh(self, **values) -> None:
+        state = json.loads(self.gh_state.read_text(encoding="utf-8"))
+        state.update(values)
+        self.gh_state.write_text(json.dumps(state), encoding="utf-8")
+
+    def test_issue_is_opened_before_claim_and_linked_from_phone_and_pr(self) -> None:
+        self.cfg.requests.issues = True
+        self.good_agent()
+        request = self.request("Add a setting")
+        Watcher(self.cfg, self.client).process(request)
+        issue_url = "https://example.com/owner/tentacle/issues/12"
+        calls = self.gh_calls()
+        create = next(call for call in calls if call[:2] == ["issue", "create"])
+        self.assertIn(f"<!-- tentacle-request:v1 id={request['id']} -->", create[create.index("--body") + 1])
+        self.assertEqual(create[create.index("--title") + 1], "Add a setting")
+        working = next(update for update in self.phone.request_updates if update[1] == "working")
+        self.assertIn(issue_url, working[2])
+        final = self.latest(request)
+        self.assertTrue(final["message"].startswith(issue_url + " · "))
+        self.assertIn("/pull/7", final["message"])
+        self.assertLess(calls.index(create), calls.index(next(c for c in calls if c[:2] == ["pr", "create"])))
+        body = next(call for call in calls if call[:2] == ["pr", "create"])
+        body = body[body.index("--body") + 1]
+        self.assertIn("Refs #12", body)
+        self.assertIn("<!-- tentacle-issue:v1 number=12 -->", body)
+        comment = next(call for call in calls if call[:2] == ["issue", "comment"])
+        self.assertIn("Pull request opened", comment[comment.index("--body") + 1])
+        self.assertFalse(any(call[:2] == ["issue", "close"] for call in calls))
+        ledger = json.loads((self.data / "requests-prs.json").read_text(encoding="utf-8"))
+        self.assertEqual(ledger["prs"][0]["issue_url"], issue_url)
+
+    def test_issue_triage_reuses_a_closed_issue_and_closes_it_when_done(self) -> None:
+        self.cfg.requests.issues = True
+        triage = self.root / "triage.sh"
+        triage.write_text('cat >/dev/null\nprintf "Issue: #3\\nTitle: x\\nWhy: Same dark mode feature.\\n" '
+                          '> "$TENTACLE_RESULT_FILE"\n', encoding="utf-8")
+        self.cfg.requests.review_command = f"sh {triage}"
+        self.set_gh(issue_list=[{"number": 3, "title": "Dark mode", "state": "CLOSED", "body": "old",
+                                 "url": "https://example.com/owner/tentacle/issues/3"}])
+        self.write_agent('cat >/dev/null\nprintf "Target: upstream\\nDone: It already works." > "$TENTACLE_RESULT_FILE"\n')
+        request = self.request("Make dark mode darker")
+        Watcher(self.cfg, self.client).process(request)
+        calls = self.gh_calls()
+        self.assertFalse(any(call[:2] == ["issue", "create"] for call in calls))
+        self.assertIn(["issue", "reopen", "3", "--repo", "owner/tentacle"], calls)
+        first = next(call for call in calls if call[:2] == ["issue", "comment"])
+        self.assertIn("Same dark mode feature.", first[first.index("--body") + 1])
+        self.assertIn(["issue", "close", "3", "--repo", "owner/tentacle", "--reason", "completed"], calls)
+        final = self.latest(request)
+        self.assertEqual(final["status"], "done")
+        self.assertTrue(final["message"].startswith("https://example.com/owner/tentacle/issues/3 · "))
+        linked = json.loads((self.folder(request) / "issue.json").read_text(encoding="utf-8"))
+        self.assertEqual((linked["number"], linked["reused"]), (3, True))
+
+    def test_issue_failure_never_blocks_the_request(self) -> None:
+        self.cfg.requests.issues = True
+        self.set_gh(responses=[{"prefix": ["issue"], "returncode": 1, "stderr": "boom"}])
+        self.write_agent('cat >/dev/null\nprintf "Target: upstream\\nDone: Nothing needed." > "$TENTACLE_RESULT_FILE"\n')
+        request = self.request("Check something")
+        Watcher(self.cfg, self.client).process(request)
+        self.assertEqual(self.latest(request)["status"], "done")
+        self.assertEqual(self.latest(request)["message"], "Nothing needed.")
+        self.assertFalse((self.folder(request) / "issue.json").exists())
+
+    def test_failed_request_closes_issue_and_retry_reopens_the_same_issue(self) -> None:
+        self.cfg.requests.issues = True
+        self.write_agent('cat >/dev/null\nprintf "Target: upstream\\nFailed: Unclear." > "$TENTACLE_RESULT_FILE"\n')
+        request = self.request("Do the thing")
+        Watcher(self.cfg, self.client).process(request)
+        self.assertIn(["issue", "close", "12", "--repo", "owner/tentacle", "--reason", "not planned"],
+                      self.gh_calls())
+        self.set_gh(issue_view={"number": 12, "title": "Do the thing", "state": "CLOSED",
+                                "url": "https://example.com/owner/tentacle/issues/12"})
+        self.client.update_request(request["id"], "new", "")
+        Watcher(self.cfg, self.client).process(self.latest(request))
+        self.assertEqual(self.latest(request)["status"], "failed")
+        self.assertTrue(self.latest(request)["message"].startswith("https://example.com/owner/tentacle/issues/12 · "))
+        calls = self.gh_calls()
+        self.assertEqual(sum(call[:2] == ["issue", "create"] for call in calls), 1)
+        self.assertIn(["issue", "reopen", "12", "--repo", "owner/tentacle"], calls)
+
     def test_agent_cannot_commit_on_the_base_branch(self) -> None:
         self.write_agent(
             'cat >/dev/null\n'
@@ -479,6 +560,20 @@ class RequestWatcherTests(unittest.TestCase):
         self.assertEqual(results, [0])
         self.assertLess(time.monotonic() - started, 3)
         self.assertEqual(self.latest(request)["status"], "done")
+
+    def test_handler_routes_requests_to_one_computer(self) -> None:
+        self.cfg.requests.handler = "elsewhere"
+        self.cfg.console.agent.machine_id = "here"
+        with self.assertRaisesRegex(config.ConfigError, "routed to the computer 'elsewhere'.*'here'"):
+            Watcher(self.cfg, self.client).watch(once=True)
+        self.assertEqual(self.phone.request_updates, [])
+        self.cfg.requests.handler = "here"
+        self.write_agent('cat >/dev/null\nprintf "Target: upstream\\nDone: Nothing needed." > "$TENTACLE_RESULT_FILE"\n')
+        request = self.request("Check it")
+        self.assertEqual(Watcher(self.cfg, self.client).watch(once=True), 0)
+        self.assertEqual(self.latest(request)["status"], "done")
+        with self.assertRaises(config.ConfigError):
+            config.from_dict({"requests": {"handler": "Not An Id"}})
 
     def test_missing_command_refuses_to_watch(self) -> None:
         self.cfg.requests.command = ""

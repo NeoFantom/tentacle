@@ -3,10 +3,12 @@
     {
       "version": "unreleased",
       "en": [
-        "The console can show the sessions of several computers at once, grouped under each computer's name."
+        "The console can show the sessions of several computers at once, grouped under each computer's name.",
+        "Each request you send shows a link to its GitHub issue, where you can follow its progress."
       ],
       "zh": [
-        "控制台可以同时显示多台电脑的会话，并按电脑名称分组。"
+        "控制台可以同时显示多台电脑的会话，并按电脑名称分组。",
+        "你发出的每条需求都会显示对应的 GitHub issue 链接，可以在那里查看进展。"
       ]
     },
     {

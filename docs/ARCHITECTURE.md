@@ -506,9 +506,11 @@ queue, database or daemon checks.
 `requests_cmd.py` owns the CLI, implementer prompt and watcher lifecycle.
 `requests_git.py` is the single wrapper boundary for GitHub CLI calls and owns
 shared Git/remote discovery. `requests_pr.py` owns upstream PR creation,
-localized phone messages and atomic follow-up state. `requests_review.py` owns
-the separate read-only maintainer prompt, review worktrees, decisions, merge
-and version-bump release flow. Their phone contract and security boundaries are
+localized phone messages and atomic follow-up state. `requests_issue.py` owns
+the optional per-request GitHub issue (lookup by request id, read-only triage,
+comments and closing). `requests_review.py` owns
+the separate read-only maintainer prompt, review worktrees, decisions, merge,
+release-notes conflict updates, retries and the version-bump release flow. Their phone contract and security boundaries are
 specified in [REQUESTS.md](REQUESTS.md).
 
 ### 5.4 Manual recordings — `calls.py`

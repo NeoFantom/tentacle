@@ -4,7 +4,7 @@
 The JSON state records every argv in ``calls``. Tests may provide ordered
 ``responses`` with ``prefix``, ``stdout``, ``stderr`` and ``returncode`` fields;
 the first prefix matching the current argv wins. Small defaults cover auth,
-PR creation/view/list, repository resolution, comments, close, and merge.
+PR creation/view/list, repository resolution, comments, close, merge, and issues.
 """
 from __future__ import annotations
 
@@ -59,6 +59,17 @@ def main() -> int:
             )
         return 0
     if argv[:2] in (["pr", "comment"], ["pr", "close"]):
+        return 0
+    if argv[:2] == ["issue", "list"]:
+        sys.stdout.write(json.dumps(state.get("issue_list", [])) + "\n")
+        return 0
+    if argv[:2] == ["issue", "view"]:
+        sys.stdout.write(json.dumps(state.get("issue_view", {})) + "\n")
+        return 0
+    if argv[:2] == ["issue", "create"]:
+        sys.stdout.write(state.get("issue_url", "https://example.com/owner/tentacle/issues/12") + "\n")
+        return 0
+    if argv[:2] in (["issue", "comment"], ["issue", "close"], ["issue", "reopen"]):
         return 0
     sys.stderr.write("fake gh has no response for: " + " ".join(argv) + "\n")
     return 2

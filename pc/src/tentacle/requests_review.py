@@ -18,6 +18,7 @@ import time
 from typing import Callable
 
 from .requests_git import RequestFailure, default_branch
+from .requests_issue import issue_from_body
 
 
 MARKER_RE = re.compile(r"<!--\s*tentacle-request:v1\s+id=([A-Za-z0-9_-]{1,64})\s*-->")
@@ -47,6 +48,36 @@ END TENTACLE FIXED MAINTAINER REVIEW RULES"""
 
 class ReviewFailure(RequestFailure):
     """A review could not safely reach a terminal decision."""
+
+
+class NoRetry(ReviewFailure):
+    """A failure that only a new PR head can fix (for example real merge conflicts)."""
+
+
+RETRY_S = 1800        # wait before repeating a failed merge or release action
+MAX_ATTEMPTS = 6      # then give up until the PR head changes (or for a release, report it)
+
+
+def merge_release_notes(ours: str, theirs: str) -> str:
+    """Resolve the common release-notes conflict: keep the base file and append the
+    PR's `unreleased` bullets to the base's `unreleased` entry (created if missing)."""
+    try:
+        mine = json.loads(ours)["notes"]
+        document = json.loads(theirs)
+        base = document["notes"]
+        assert isinstance(mine, list) and isinstance(base, list)
+    except (ValueError, KeyError, TypeError, AssertionError) as exc:
+        raise NoRetry("release-notes.json conflicts and cannot be parsed; rebase the PR.") from exc
+    added = next((e for e in mine if isinstance(e, dict) and e.get("version") == "unreleased"), None)
+    if added is not None:
+        target = next((e for e in base if isinstance(e, dict) and e.get("version") == "unreleased"), None)
+        if target is None:
+            base.insert(0, {"version": "unreleased", "en": [], "zh": []})
+            target = base[0]
+        for language in ("en", "zh"):
+            bullets = target.setdefault(language, [])
+            bullets.extend(b for b in added.get(language, []) if b not in bullets)
+    return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -201,8 +232,18 @@ class ReviewRunner:
                 if (not isinstance(key, str) or not isinstance(entry, dict)
                         or not isinstance(entry.get("head"), str)
                         or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", entry["head"])
-                        or entry.get("decision") not in ("merge", "close")):
+                        or entry.get("decision") not in ("merge", "close")
+                        or type(entry.get("retry_at", 0)) not in (int, float)
+                        or type(entry.get("attempts", 0)) is not int):
                     raise ValueError
+            pending = value.get("release_pending")
+            if pending is not None and (
+                    not isinstance(pending, dict) or not isinstance(pending.get("version"), str)
+                    or type(pending.get("retry_at", 0)) not in (int, float)
+                    or type(pending.get("attempts", 0)) is not int
+                    or not all(type(n) is int for n in pending.get("issues", []))
+                    or not all(type(n) is int for n in pending.get("prs", []))):
+                raise ValueError
             return value
         except (OSError, ValueError, TypeError) as exc:
             raise ReviewFailure("reviews.json is unreadable; refusing to repeat decisions.") from exc
@@ -255,10 +296,56 @@ class ReviewRunner:
         merge_base = self.watcher.git(worktree, "merge-base", base, "HEAD")
         return head, merge_base
 
-    def _record(self, pr_repo: str, number: int, head: str, decision: str) -> None:
+    def _record(self, pr_repo: str, number: int, head: str, decision: str, **extra) -> None:
         state = self._state()
-        state["reviews"][f"{pr_repo}#{number}"] = {"head": head, "decision": decision}
+        state["reviews"][f"{pr_repo}#{number}"] = {"head": head, "decision": decision, **extra}
         _write_json(self.state_path, state)
+
+    def _issue_note(self, gh, pr_repo: str, issues: list[int], body: str, close: str | None = None) -> None:
+        """Comment on (and optionally close) the tracking issues of a request PR; never fatal."""
+        for number in issues:
+            try:
+                gh.call("issue", "comment", str(number), "--repo", pr_repo, "--body", body)
+                if close:
+                    gh.call("issue", "close", str(number), "--repo", pr_repo, "--reason", close)
+            except RequestFailure as exc:
+                self.watcher.report(f"Could not update issue #{number}: {exc}")
+
+    def _update_branch(self, gh, pr_repo: str, pr: dict, worktree: Path) -> None:
+        """Merge the base into a conflicting PR branch when only release notes conflict.
+
+        The pushed merge commit is a new head, so the reviewer looks at it again."""
+        number = int(pr["number"])
+        info = gh.json("pr", "view", str(number), "--repo", pr_repo,
+                       "--json", "mergeable,headRefName,isCrossRepository")
+        if not isinstance(info, dict) or info.get("mergeable") != "CONFLICTING":
+            return
+        branch = info.get("headRefName")
+        if info.get("isCrossRepository") or not isinstance(branch, str) or not branch:
+            raise NoRetry("The PR conflicts with its base branch; the author must rebase it.")
+        self.watcher.git(worktree, "check-ref-format", "--branch", branch)
+        base_ref = f"refs/tentacle/reviews/{number}-base"
+        merged = subprocess.run(["git", "merge", "--no-ff", "--no-edit", base_ref], cwd=worktree,
+                                capture_output=True, text=True, timeout=60)
+        if merged.returncode:
+            conflicts = self.watcher.git(worktree, "diff", "--name-only", "--diff-filter=U").splitlines()
+            if conflicts != [RELEASE_NOTES]:
+                subprocess.run(["git", "merge", "--abort"], cwd=worktree, capture_output=True, timeout=60)
+                raise NoRetry("The PR conflicts with its base branch in " + ", ".join(conflicts[:5])
+                              + "; the author must rebase it.")
+            ours = self.watcher.git(worktree, "show", f":2:{RELEASE_NOTES}")
+            theirs = self.watcher.git(worktree, "show", f":3:{RELEASE_NOTES}")
+            (worktree / RELEASE_NOTES).write_text(merge_release_notes(ours, theirs), encoding="utf-8")
+            self.watcher.git(worktree, "add", RELEASE_NOTES)
+            self.watcher.git(worktree, "commit", "--no-edit")
+        repo_info = gh.json("repo", "view", pr_repo, "--json", "sshUrl,url")
+        url = repo_info.get("sshUrl") or repo_info.get("url") if isinstance(repo_info, dict) else None
+        if not isinstance(url, str) or not url:
+            raise ReviewFailure("Could not determine the pull-request repository URL.")
+        self._ensure_current(gh, pr_repo, pr)
+        self.watcher.git(worktree, "push", url, f"HEAD:refs/heads/{branch}")
+        raise NoRetry("Merged the base branch into this PR (release notes combined); "
+                      "the new head will be reviewed again.")
 
     def _comment_failure(self, gh, pr_repo: str, number: int, reason: str) -> None:
         message = "Automated maintainer review could not complete: " + reason[:800]
@@ -268,7 +355,8 @@ class ReviewRunner:
             self.watcher.report(f"Could not comment on PR #{number} after review failure: {exc}")
         self.watcher.report(message)
 
-    def _release(self, repo: Path, base: str, folder: Path, deadline: float) -> str:
+    def _release(self, repo: Path, base: str, folder: Path, deadline: float,
+                 issues: list[int] = (), prs: list[int] = ()) -> str:
         remote = self.options.push_remote or "origin"
         self.watcher.git(repo, "fetch", remote, base)
         self.watcher.git(repo, "checkout", base)
@@ -281,11 +369,64 @@ class ReviewRunner:
                          "pc/src/tentacle/__init__.py")
         if name_release_notes(repo, version):
             self.watcher.git(repo, "add", RELEASE_NOTES)
-        self.watcher.git(repo, "commit", "-m", f"Release {version}")
+        refs = "".join(f"\nRefs #{n}" for n in issues)
+        self.watcher.git(repo, "commit", "-m", f"Release {version}" + (f"\n{refs}" if refs else ""))
         self.watcher.git(repo, "push", remote, base)
+        # From here on a failed release is retried later without another bump.
+        self._pending_release = {"version": version, "issues": list(issues), "prs": list(prs)}
         if self.options.release:
             self.watcher.command(self.options.release, repo, folder, deadline, name="release")
+        self._pending_release = None
         return version
+
+    def _retry_release(self, gh, pr_repo: str, repo: Path) -> bool:
+        """Repeat a release whose version bump was pushed but whose release command failed."""
+        state = self._state()
+        pending = state.get("release_pending")
+        if not pending or time.time() < pending.get("retry_at", 0):
+            return False
+        version = pending["version"]
+        base = default_branch(self.watcher, repo)
+        remote = self.options.push_remote or "origin"
+        self.watcher.git(repo, "checkout", base)
+        self.watcher.git(repo, "merge", "--ff-only", f"{remote}/{base}")
+        current = _version_files(repo)[7][2]
+        done = current != version
+        if done:
+            self.watcher.report(f"Release {version} was superseded by {current}; not retrying it.")
+        else:
+            try:
+                gh.call("release", "view", f"v{version}", "--repo", pr_repo)
+                done = True  # Someone published it meanwhile.
+            except RequestFailure:
+                folder = self.cfg.data_dir / "reviews" / "release"
+                folder.mkdir(parents=True, exist_ok=True)
+                try:
+                    self.watcher.command(self.options.release, repo, folder,
+                                         time.monotonic() + self.options.timeout_s, name="release")
+                    done = True
+                except (RequestFailure, OSError, subprocess.SubprocessError) as exc:
+                    pending["attempts"] = pending.get("attempts", 0) + 1
+                    pending["retry_at"] = time.time() + RETRY_S
+                    if pending["attempts"] >= MAX_ATTEMPTS:
+                        state.pop("release_pending")
+                        self.watcher.report(f"Release {version} failed {MAX_ATTEMPTS} times; run the release command by hand.")
+                    else:
+                        self.watcher.report(f"Release {version} retry failed: {exc}")
+                    _write_json(self.state_path, state)
+                    return True
+            if current == version:
+                for number in pending.get("prs", []):
+                    try:
+                        gh.call("pr", "comment", str(number), "--repo", pr_repo,
+                                "--body", f"Released in version {version}.")
+                    except RequestFailure as exc:
+                        self.watcher.report(f"Could not comment on PR #{number}: {exc}")
+                self._issue_note(gh, pr_repo, pending.get("issues", []),
+                                 f"Released in version {version}.", close="completed")
+        state.pop("release_pending", None)
+        _write_json(self.state_path, state)
+        return True
 
     def _ensure_current(self, gh, pr_repo: str, pr: dict) -> None:
         number = int(pr["number"])
@@ -317,6 +458,8 @@ class ReviewRunner:
     def _merge(self, gh, pr_repo: str, pr: dict, repo: Path, worktree: Path,
                merge_base: str, reviewed_head: str, folder: Path, deadline: float) -> None:
         number = int(pr["number"])
+        issues = [n for n in [issue_from_body(str(pr.get("body", "")))] if n]
+        self._update_branch(gh, pr_repo, pr, worktree)
         self.watcher.post_check(worktree, merge_base)
         if self.options.test:
             self.watcher.command(self.options.test, worktree, folder, deadline, name="test")
@@ -340,10 +483,13 @@ class ReviewRunner:
                         "--match-head-commit", str(pr["headRefOid"]))
             else:
                 raise ReviewFailure("PR state changed after the squash merge failed; release was stopped.")
+        self._merged = True
         try:
-            version = self._release(repo, base, folder, deadline)
+            version = self._release(repo, base, folder, deadline, issues, [number])
         except (RequestFailure, OSError, subprocess.SubprocessError) as exc:
+            self._issue_note(gh, pr_repo, issues, f"Merged in #{number}, but the release did not complete yet: {exc}")
             raise ReviewFailure(f"PR was merged, but release did not complete: {exc}") from exc
+        self._issue_note(gh, pr_repo, issues, f"Released in version {version} (#{number}).", close="completed")
         try:
             gh.call("pr", "comment", str(number), "--repo", pr_repo,
                     "--body", f"Released in version {version}.")
@@ -363,18 +509,41 @@ class ReviewRunner:
         gh = self.gh_factory(repo)
         gh.check_auth()
         pr_repo = self._repo_name(gh)
+        if self._retry_release(gh, pr_repo, repo):
+            return True
         state = self._state()["reviews"]
-        selected = next((pr for pr in self._open_prs(gh, pr_repo)
-                         if state.get(f"{pr_repo}#{pr.get('number')}", {}).get("head")
-                         != pr.get("headRefOid")), None)
+        now = time.time()
+
+        def mode(pr: dict) -> str | None:
+            entry = state.get(f"{pr_repo}#{pr.get('number')}", {})
+            if entry.get("head") != pr.get("headRefOid"):
+                return "review"
+            # An approved head whose merge failed for an operational reason is merged
+            # again later without asking the reviewer twice about the same diff.
+            if (entry.get("decision") == "merge" and entry.get("retry_at")
+                    and now >= entry["retry_at"] and entry.get("attempts", 0) < MAX_ATTEMPTS):
+                return "retry"
+            return None
+
+        selected, selected_mode = next(((pr, m) for pr in self._open_prs(gh, pr_repo)
+                                        if (m := mode(pr))), (None, None))
         if selected is None:
             return False
+        self._merged = False
+        self._pending_release = None
+        decision = None
         number = int(selected["number"])
         folder = self.cfg.data_dir / "reviews" / str(number)
         folder.mkdir(parents=True, exist_ok=True)
         worktree: Path | None = folder / "worktree"
         try:
             head, merge_base = self._worktree(repo, gh, pr_repo, selected, worktree)
+            if selected_mode == "retry":
+                decision = "merge"
+                self._merge(gh, pr_repo, selected, repo, worktree, merge_base, head, folder,
+                            time.monotonic() + self.options.timeout_s)
+                self._record(pr_repo, number, head, "merge")
+                return True
             diff = self.watcher.git(worktree, "diff", "--no-ext-diff", merge_base + "..HEAD")
             prompt = build_review_prompt(selected, diff, folder / "review.txt")
             (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
@@ -398,12 +567,28 @@ class ReviewRunner:
                 gh.call("pr", "comment", str(number), "--repo", pr_repo, "--body", note)
                 self._ensure_current(gh, pr_repo, selected)
                 gh.call("pr", "close", str(number), "--repo", pr_repo)
+                self._issue_note(gh, pr_repo, [n for n in [issue_from_body(str(selected.get("body", "")))] if n],
+                                 f"The maintainer closed #{number} without merging: {note}", close="not planned")
             else:
                 self._merge(gh, pr_repo, selected, repo, worktree, merge_base, head, folder, deadline)
             return True
         except (RequestFailure, OSError, subprocess.SubprocessError) as exc:
             self.last_failed = True
             reason = str(exc) if isinstance(exc, RequestFailure) else f"{type(exc).__name__}"
+            if decision == "merge" and not self._merged:
+                entry = self._state()["reviews"].get(f"{pr_repo}#{number}", {})
+                attempts = entry.get("attempts", 0) + 1 if selected_mode == "retry" else 1
+                retry = {} if isinstance(exc, NoRetry) or attempts >= MAX_ATTEMPTS else {
+                    "retry_at": time.time() + RETRY_S}
+                self._record(pr_repo, number, selected["headRefOid"], "merge", attempts=attempts, **retry)
+                if retry:
+                    reason += " The merge will be tried again later."
+            elif self._pending_release:
+                state = self._state()
+                state["release_pending"] = dict(self._pending_release, attempts=0,
+                                                retry_at=time.time() + RETRY_S)
+                _write_json(self.state_path, state)
+                reason += " The release will be tried again later."
             self._comment_failure(gh, pr_repo, number, reason)
             return True
         finally:

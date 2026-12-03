@@ -333,6 +333,12 @@ request and `tentacle requests run-once` is its alias. `tentacle requests retry
 ID` retries a failed request when the app supports it. `tentacle requests review
 [--once]` explicitly runs maintainer review; automatic review from `watch` is
 off unless `review_command` is configured.
+With `--issues`, every request is tracked in a GitHub issue on the PR repository
+(an earlier issue for the same feature is reused); the app shows its link and the
+issue is closed once the change ships. See [REQUESTS.md](docs/REQUESTS.md#issues).
+Requests are handled by whichever of your computers runs the watcher; to move
+processing to another computer, run `setup --install-service` there and disable
+the service on the old one ([details](docs/REQUESTS.md#which-computer-handles-requests)).
 
 If your agent is a shell function or alias from an interactive startup file
 (for example a `cx` function in `~/.bashrc`), don't run it through `bash -ic`:

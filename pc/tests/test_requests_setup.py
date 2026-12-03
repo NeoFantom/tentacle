@@ -76,6 +76,16 @@ class RequestSetupTests(unittest.TestCase):
         self.assertEqual(requests.fork_repo_path, self.root / 'personal')
         self.assertEqual(requests.review_command, 'fake-reviewer')
 
+    def test_setup_turns_issue_tracking_on_and_off(self):
+        self.setup('--command', 'fake-agent', '--issues')
+        self.assertIs(config.load(self.path).requests.issues, True)
+        self.setup('--no-issues')
+        self.assertIs(config.load(self.path).requests.issues, False)
+        self.setup('--handler', 'office-pc')
+        self.assertEqual(config.load(self.path).requests.handler, 'office-pc')
+        with self.assertRaises(config.ConfigError):
+            config.from_dict({'requests': {'issues': 'yes'}})
+
     def test_invalid_setup_never_changes_config(self):
         original = self.path.read_text()
         for arguments in [('--command', ''), ('--command', 'fake', '--shell', ''),

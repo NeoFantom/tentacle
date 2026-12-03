@@ -1,6 +1,7 @@
 """Opt-in app request watcher. The phone contract lives in docs/REQUESTS.md."""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import fcntl
 import fnmatch
@@ -19,7 +20,8 @@ import unicodedata
 from . import config
 from .phone import PhoneClient, PhoneError
 from .requests_git import Gh, RequestFailure, default_branch, resolve_repo
-from .requests_pr import PrFlow, phone_text
+from .requests_issue import IssueFlow
+from .requests_pr import PrFlow, phone_text, with_issue
 
 CJK_RANGES = (
     (0x1100, 0x11FF), (0x2E80, 0x2FDF), (0x3005, 0x3005),
@@ -164,7 +166,7 @@ def write_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
-class Watcher(PrFlow):
+class Watcher(PrFlow, IssueFlow):
     def __init__(self, cfg, client=None, *, sleep=time.sleep, report=None):
         self.cfg = cfg
         self.options = cfg.requests
@@ -193,7 +195,17 @@ class Watcher(PrFlow):
         state.update(status=status, message=message)
         write_json(state_path, state)
         self.log(folder, f'{status}: {message}')
-        updated = self.client.update_request(request['id'], status, message)
+        issue = self.load_issue(folder)
+        if issue and not state.get('issue_noted'):
+            # A sent PR keeps the issue open until the maintainer releases or closes it.
+            if status == 'done' and state.get('pr_url'):
+                self.issue_update(issue, f"Pull request opened: {state['pr_url']}\n\n{message}")
+            else:
+                self.issue_update(issue, ('Done: ' if status == 'done' else 'Failed: ') + message,
+                                  close='completed' if status == 'done' else 'not planned')
+            state['issue_noted'] = True
+            write_json(state_path, state)
+        updated = self.client.update_request(request['id'], status, with_issue(message, issue))
         write_json(folder / 'request.json', updated)
 
     def recover(self, requests: list[dict]) -> None:
@@ -398,9 +410,13 @@ class Watcher(PrFlow):
             self.check_blocked(repo)
             base = self.git(repo, 'rev-parse', 'HEAD')
             self.log(folder, 'Repository is clean; recorded base ' + base + '.')
+            # The issue exists before the claim so the phone can show its link at once.
+            issue = self.link_issue(request, repo, folder)
             write_json(folder / 'state.json', dict(status='claiming', base=base, repo=str(repo)))
             try:
-                updated = self.client.update_request(request['id'], 'working', '')
+                updated = self.client.update_request(
+                    request['id'], 'working',
+                    phone_text('issue', request['text'], url=issue['url']) if issue else '')
             except PhoneError as exc:
                 if exc.status == 409:
                     self.log(folder, 'Claim conflict; skipped.')
@@ -549,6 +565,12 @@ class Watcher(PrFlow):
             raise config.ConfigError('No request agent command configured; run tentacle requests setup --command "<command>" first.')
         if not self.cfg.phone.resolved_token() or not (self.cfg.phone.url or self.cfg.phone.urls):
             raise config.ConfigError('Phone URL and token are not configured; pair the phone first.')
+        machine = config.this_machine_id(self.cfg)
+        if self.options.handler and self.options.handler != machine:
+            raise config.ConfigError(
+                f"Requests are routed to the computer {self.options.handler!r} ([requests] handler); "
+                f"this computer is {machine!r}. Run the watcher there, or change handler.")
+        print(f'Handling app requests on {machine!r}.', file=sys.stderr)
         with watcher_lock(self.cfg.data_dir):
             backoff, offline = 5, False
             # Existing local claims need recovery immediately, even when the phone
@@ -704,10 +726,12 @@ def setup_command(args, cfg) -> int:
     if args.command is not None:
         values['command'] = args.command
     for field in ('repo', 'release', 'test', 'push', 'base', 'push_remote', 'pr_repo',
-                  'fork_repo', 'fork_release', 'review_command'):
+                  'fork_repo', 'fork_release', 'review_command', 'handler'):
         value = getattr(args, field, None)
         if value is not None:
             values[field] = str(Path(config._expand(value)).resolve()) if field in ('repo', 'fork_repo') and value else value
+    if getattr(args, 'issues', None) is not None:
+        values['issues'] = args.issues
     if args.shell is not None:
         try:
             values['shell'] = shlex.split(args.shell)
@@ -737,8 +761,10 @@ def add_commands(subparsers) -> None:
     setup = commands.add_parser('setup', help='configure an agent and optional user service')
     setup.add_argument('--command')
     for field in ('shell', 'repo', 'release', 'test', 'push', 'timeout', 'base',
-                  'push-remote', 'pr-repo', 'fork-repo', 'fork-release', 'review-command'):
+                  'push-remote', 'pr-repo', 'fork-repo', 'fork-release', 'review-command', 'handler'):
         setup.add_argument('--' + field)
+    setup.add_argument('--issues', action=argparse.BooleanOptionalAction, default=None,
+                       help='track each request in a GitHub issue on the PR repository')
     setup.add_argument('--install-service', action='store_true')
     setup.set_defaults(func=setup_command)
     watch = commands.add_parser('watch', help='watch and process requests one at a time')

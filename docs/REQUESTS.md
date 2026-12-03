@@ -87,6 +87,33 @@ redacted before anything is written. "Upload log & fix" attaches a snapshot
 
 ## Computer side
 
+### Which computer handles requests
+
+The phone does not name a computer. Requests are handled by whichever computer
+runs `tentacle requests watch` with a configured `[requests] command`; it claims
+each request (`new → working`) before running anything, so two watchers never
+run the same request. To move processing to another computer, set it up there
+and stop the watcher on the old one:
+
+```bash
+# on the new computer (paired with the phone, with a clone of the repository)
+tentacle requests setup --repo ~/src/tentacle \
+  --command "codex exec --dangerously-bypass-approvals-and-sandbox -" \
+  --review-command "codex exec --sandbox read-only -o {result_file} -" \
+  --pr-repo owner/tentacle --issues --install-service
+# on the old computer
+systemctl --user disable --now tentacle-requests
+```
+
+Any command works as an agent (`claude -p …`, a wrapper script): the prompt
+arrives on standard input and in `{prompt_file}` / `TENTACLE_PROMPT_FILE`, and
+the agent writes `{result_file}` / `TENTACLE_RESULT_FILE`. `repo` is its working
+directory and `timeout_s` its budget. When one config file is shared by several
+computers, `[requests] handler` names the one allowed to run the watcher, by the
+same machine id the console uses (`[console.agent] machine_id`, else derived
+from the host name, e.g. `office-pc`); `watch` on any other computer refuses to
+start and says which computer is configured. It prints the id it runs as.
+
 `tentacle requests list [--json]` displays the newest requests. `setup` writes
 only `[requests]`, including the implementer command, shell, repository, base,
 push remote and PR repository; optional personal-fork checkout and release;
@@ -165,6 +192,50 @@ If recovery cannot inspect interrupted history, it records an unconditional
 blocker instead. The maintainer must review that checkout and marker before
 accepting more requests; the watcher stops if it cannot persist either blocker.
 
+## Issues
+
+With `[requests] issues = true` (`tentacle requests setup --issues`), every
+request maps to one GitHub issue so the owner can follow it. Issues live on the
+upstream repository (`pr_repo`, or the repository PRs go to) for every target,
+including personal ones: a fork often has issues turned off, and the upstream
+issue also records that a change was kept out of upstream. GitHub failures while
+handling issues are logged and never fail the request.
+
+After the clean-checkout and blocked-history checks and **before the claim**,
+the watcher links the issue:
+
+1. An issue already linked to this request id (the local `issue.json`, or an
+   issue whose body carries the marker `<!-- tentacle-request:v1 id=<id> -->`)
+   is reused and reopened when closed. Retries, restarts and other computers
+   therefore keep one issue per request.
+2. Otherwise the newest 60 issues (open and closed) are candidates. When
+   `review_command` is configured, it runs once as a read-only **triage** step
+   with a fixed prompt (`triage-prompt.txt`) that sandwiches the request and
+   the candidate list between random boundaries and asks for exactly
+   `Issue: #N` or `Issue: new`, `Title: …` and `Why: …` in `triage.txt`.
+   A number outside the candidate list, a failure or any unclear answer means
+   a new issue.
+3. A reused issue is reopened if needed and gets a comment with the quoted
+   request and the one-line reason. A new issue gets the triage title (or the
+   start of the request), the quoted request, id, kind and the marker.
+
+The link is stored in `<data_dir>/requests/<id>/issue.json`. The claim
+(`new → working`) carries the message `Tracking issue: <url>` (localized), and
+every later phone message for this request starts with `<url> · `, so the link
+stays visible in the app's two-line preview; the app makes links in the
+request details tappable. A PR body adds `Refs #N` and
+`<!-- tentacle-issue:v1 number=N -->`; it never says `Fixes`, because the issue
+closes when the change is released, not when it merges.
+
+Progress comments: the implementer side comments when the PR opens (issue stays
+open), when a no-change request is done (closed as completed) or when the request
+fails (closed as not planned; a retry reopens it). A personal-fork result is a
+done request and closes the issue as completed. The maintainer side comments
+`Released in version X (#PR)` and closes the issue as completed, comments a
+close decision and closes the issue as not planned, and reports a release that
+did not complete while leaving the issue open. The release commit lists
+`Refs #N` for the released issues.
+
 ## Maintainer review
 
 `tentacle requests review [--once]` reviews marked open PRs in oldest-first
@@ -184,7 +255,13 @@ compatibility; tests; and code quality. It writes `Decision: merge` or
 read files and `git diff`: it must not edit, run code, push, merge or release.
 
 For close, the watcher comments and closes the PR. A merge requires a configured
-release command; without one the approved PR stays open. For merge, it first
+release command; without one the approved PR stays open. Before testing an
+approved PR, the watcher asks GitHub whether it conflicts with its base. When the
+only conflict is `release-notes.json` (every request adds to the same
+`unreleased` entry), it merges the base into the PR branch in the review
+worktree, keeps the base file plus the PR's `unreleased` bullets, and pushes the
+merge commit to the PR branch (same repository only). That new head is reviewed
+again. Any other conflict is commented and waits for the author to rebase. For merge, it first
 applies the protected-path check and runs tests in the worktree, then squash-merges
 (falling back to a merge commit), removes the worktree, fetches the default
 branch, bumps Android and PC patch versions in one maintainer commit, pushes,
@@ -193,3 +270,14 @@ merge comments the error, leaves the PR open and does not release. A failure
 after merge reports the incomplete version-bump, push or release step without
 claiming that a release succeeded. Review worktrees are removed even after
 failure.
+
+Operational failures are retried; review decisions are not. When an approved
+head fails before it merges for a reason other than a real conflict (for
+example a GitHub or test-runner hiccup), `reviews.json` records `attempts` and
+`retry_at`; the watcher tries the merge again every 30 minutes, at most 6 times,
+without asking the reviewer again about the same diff. When the version bump
+was pushed but the release command failed, `reviews.json` records
+`release_pending` (version, PRs, issues) and the release command runs again
+every 30 minutes, at most 6 times. It stops early when the version already has
+a GitHub release or a newer version was bumped since; a success comments on the
+PRs and closes their issues.

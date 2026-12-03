@@ -130,6 +130,8 @@ class RequestsConfig:
     fork_repo: str = ""
     fork_release: str = ""
     review_command: str = ""
+    handler: str = ""               # machine id of the computer that processes requests; empty = any
+    issues: bool = False            # track each request in a GitHub issue (docs/REQUESTS.md "Issues")
     release: str = ""
     test: str = ""
     push: str = "git push"
@@ -140,10 +142,14 @@ class RequestsConfig:
     def __post_init__(self) -> None:
         string_fields = ("command", "repo", "base", "push_remote", "pr_repo",
                          "fork_repo", "fork_release", "review_command", "release",
-                         "test", "push", "prompt_template")
+                         "test", "push", "prompt_template", "handler")
         for name in string_fields:
             if not isinstance(getattr(self, name), str):
                 raise ConfigError(f"[requests] {name} must be a string")
+        if self.handler:
+            _check_machine_id(self.handler, "requests", "handler")
+        if not isinstance(self.issues, bool):
+            raise ConfigError("[requests] issues must be true or false")
         if not self.push.strip():
             raise ConfigError("[requests] push must not be empty")
         if not self.push_remote.strip():
@@ -190,6 +196,13 @@ def machine_id_from(name: str) -> str:
     """A console machine id from a host or display name: lower-case letters, digits and dashes."""
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40].strip("-")
     return slug or "computer"
+
+
+def this_machine_id(cfg: "Config") -> str:
+    """This computer's id, shared by the console and request routing: `[console.agent]
+    machine_id`, else derived from the host name."""
+    import socket
+    return cfg.console.agent.machine_id or machine_id_from(socket.gethostname() or "")
 
 
 def _check_machine_id(value: str, where: str, name: str) -> None:
