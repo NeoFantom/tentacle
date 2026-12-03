@@ -260,7 +260,7 @@ class ConsoleLaunch:
 class ConsoleAgentConfig:
     """`tentacle console agent`: runs on the computer with the Claude Code sessions."""
     relay_url: str = ""             # the console's web address, e.g. https://example.com/console/
-    display_name: str = ""          # this computer's name in the console; empty = host name
+    display_name: str = ""          # console label; empty = system friendly name or host name
     machine_id: str = ""            # this computer's stable id in the console; empty = from the host name
     token: str = ""
     token_file: str = ""

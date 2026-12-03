@@ -157,6 +157,10 @@ avoids consecutive repeats and changes questions after two wrong answers.
 bank, and an empty computer list restores bundled data. See [NOTIFY.md](NOTIFY.md).
 
 `:app` owns `ServerService`, `MainActivity`, `BootReceiver`, pairing and settings.
+The phone header reads the owner's device name from system settings (the
+vendor `System.device_name` first, then `Global.device_name`), falling back to
+the manufacturer/model. It refreshes when the activity resumes. This display
+choice does not change the API v1 `device` manufacturer/model field.
 The phone face is organised like an ordinary phone app: a bottom navigation
 bar with four destinations (`PhoneNavigation`: Home, Connect, Improve,
 Settings) under the shared top bar. **Home** answers "is it working": the update

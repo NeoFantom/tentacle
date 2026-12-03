@@ -130,7 +130,7 @@ legacy_machine_id = "computer" # computer id for agents that send none (older ve
 
 [console.agent]
 relay_url = ""                 # the console's web address, e.g. "https://example.com/console/"
-display_name = ""              # how this computer is named in the console; empty = host name
+display_name = ""              # console label; empty = system friendly name or host name
 machine_id = ""                # stable, unique id per computer (a-z, 0-9, -); empty = host name in lower case
 token = ""                     # the agent token from `tentacle console token`, or use one of:
 token_file = ""

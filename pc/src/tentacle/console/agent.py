@@ -27,7 +27,7 @@ from websockets.asyncio.client import connect
 
 from .. import __version__
 from ..config import machine_id_from
-from . import procs, uploads, windows
+from . import device_name, procs, uploads, windows
 from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, Inotify
 from .outbox import Outbox, norm
 from .subagents import SubagentScanner
@@ -645,7 +645,7 @@ class Agent:
         return out[:80]
 
     def display_name(self) -> str:
-        return (self.cfg.display_name or socket.gethostname() or "computer").strip()[:80]
+        return device_name.computer_name(self.cfg.display_name)
 
     def machine_id(self) -> str:
         return self.cfg.machine_id or machine_id_from(socket.gethostname() or "")
