@@ -1,7 +1,7 @@
 {
   "notes": [
     {
-      "version": "unreleased",
+      "version": "0.15.4",
       "en": [
         "The console can show the sessions of several computers at once, grouped under each computer's name; pull down to refresh it and swipe from the left edge to open the session list.",
         "Each request you send shows a link to its GitHub issue, where you can follow its progress.",
