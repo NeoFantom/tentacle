@@ -3,10 +3,12 @@
     {
       "version": "unreleased",
       "en": [
-        "With several computers connected, the console's top bar names the computer of the session you have open, and an open console page picks up a server update by itself."
+        "With several computers connected, the console's top bar names the computer of the session you have open, and an open console page picks up a server update by itself.",
+        "In the console's session list each computer's heading is larger, shows an icon for its system (Linux, macOS, Windows or WSL) and the number of sessions, and folds its sessions away when tapped."
       ],
       "zh": [
-        "连着多台电脑时，控制台顶栏显示当前打开的会话所在的电脑；服务器更新后，开着的控制台页面会自己刷新到新版本。"
+        "连着多台电脑时，控制台顶栏显示当前打开的会话所在的电脑；服务器更新后，开着的控制台页面会自己刷新到新版本。",
+        "控制台会话列表里，每台电脑的标题更醒目，带系统图标（Linux、macOS、Windows 或 WSL）和会话数，点一下可以收起或展开这台电脑的会话。"
       ]
     },
     {

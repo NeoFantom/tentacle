@@ -414,7 +414,9 @@ viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
 forwards to the agent of the computer named by the session key, and routes the
 agent's `reply` back (or a `transient` error when that computer is offline or
 does not answer). Agent → relay: `hello` (`name`, the computer's display name;
-`machine`, its id), `sessions` (the full list, broadcast), `events`, `pending`,
+`machine`, its id; optional `os`: `wsl`, `linux`, `macos` or `windows`, from
+`platform.system()`, with Linux counted as WSL when `/proc/version` says
+"microsoft" or `WSL_DISTRO_NAME` is set), `sessions` (the full list, broadcast), `events`, `pending`,
 `agents` (sub-agent list with the computer's `now`) and `usage` (the usage
 bars; also in the first `history` reply), the last four only to pages viewing
 that session.
@@ -425,7 +427,8 @@ it passes to pages with `<machine id>:` (sessions, pushes, the `key` of a
 strips the prefix again on the way to the agent; each agent's `subs` lists only
 its own keys. `dirs` and `spawn` take `machine` (optional while one computer is
 connected). The page's `agent` status carries `machines`
-(`[{id, name, since}]`, connected computers only) besides `online`, `since`
+(`[{id, name, since, os}]`, connected computers only; `os` is `""` for
+agents that do not report it, and the page then shows a plain computer icon) besides `online`, `since`
 and `name` (the names joined with " · "), and `web`: a hash of the relay's
 page files, also stamped into the served `index.html` as
 `<meta name="tentacle-web">`. A page whose stamp differs (left open across a
@@ -433,7 +436,10 @@ relay upgrade) reloads itself once, when nothing typed, attached or open would
 be lost. The page's bars name a computer as follows: the session list's header
 says how many computers are connected (or the one's name); the app bar and the
 tab title name the open session's computer, or fall back to the list header's
-label when no session is open.
+label when no session is open. With several computers the session list groups
+sessions under a heading per computer (OS icon, name, `· <session count>`);
+tapping a heading folds or unfolds that computer's sessions, remembered per
+computer in the browser's `localStorage`.
 `force` (with `cid`) replies `{"how": "send-now" | "interrupt" | "idle"}`. HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an

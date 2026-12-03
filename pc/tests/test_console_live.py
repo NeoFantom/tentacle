@@ -339,11 +339,14 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         ws = await self.browser(await self.login())
         mine = f"test-box:{self.child.pid}"
         await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == mine for s in m["list"]))
-        other = await self.fake_agent({"name": "Other PC", "machine": "other-pc"},
+        other = await self.fake_agent({"name": "Other PC", "machine": "other-pc", "os": "macos"},
                                       [{"key": "42", "pid": 42, "cwd": "/w", "via": "tmux"}])
         m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and len(m.get("machines", [])) == 2)
         self.assertEqual(m["name"], "Other PC · Test box")
         self.assertEqual([x["id"] for x in m["machines"]], ["other-pc", "test-box"])
+        # Each computer's operating system, as its agent reports it (the real agent detects its own).
+        self.assertEqual(m["machines"][0]["os"], "macos")
+        self.assertIn(m["machines"][1]["os"], ("linux", "wsl"))
         m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and len(m["list"]) == 2)
         self.assertEqual({s["key"]: s["host"] for s in m["list"]}, {mine: "Test box", "other-pc:42": "Other PC"})
         # Each computer is told only its own subscribed keys, without the prefix.
@@ -383,7 +386,9 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((r["ok"], r["transient"]), (False, True))
         self.assertIn("Other PC is offline", r["error"])
         # Agents that send no machine id (an older hello, or no hello at all) get legacy_machine_id.
-        old = await self.fake_agent({"name": "Old PC"}, [{"key": "7", "pid": 7}])
+        old = await self.fake_agent({"name": "Old PC", "os": "beos"}, [{"key": "7", "pid": 7}])
+        m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and any(x["id"] == "legacy" for x in m["machines"]))
+        self.assertEqual(next(x for x in m["machines"] if x["id"] == "legacy")["os"], "")   # unknown: a plain computer
         m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == "legacy:7" for s in m["list"]))
         self.assertEqual(next(s for s in m["list"] if s["key"] == "legacy:7")["host"], "Old PC")
         await old.close()

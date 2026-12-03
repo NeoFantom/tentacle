@@ -674,7 +674,7 @@ class Agent:
                     self.out = asyncio.Queue()
                     writer = asyncio.ensure_future(self._writer(ws, self.out))
                     self.post({"t": "hello", "name": self.display_name(), "machine": self.machine_id(),
-                               "version": __version__})
+                               "os": device_name.os_kind(), "version": __version__})
                     self.flush_list()
                     async for raw in ws:
                         try:

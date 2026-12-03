@@ -21,16 +21,18 @@
   --err: #c5221f;
   --shadow: 0 1px 2px rgba(0, 0, 0, .05);
   --radius: 16px;
+  --os-win: #0a6cc4;          /* the Windows/WSL panes */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #141311; --panel: #1e1c1a; --side: #191816; --ink: #ece7e0; --muted: #aba49a; --line: #34302b;
     --accent: #ffb95c; --primary: #ffb95c; --on-primary: #3a2200; --accent-bg: #3a2a10; --on-accent-bg: #ffddb0;
     --me: #33270f; --me-line: #4a3816; --peer: #262420; --code: #2a2724; --ok: #6dd58c; --busy: #ffb95c; --err: #f2948f;
-    --shadow: none;
+    --shadow: none; --os-win: #5fb3ff;
   }
 }
 :root[data-theme="dark"] {
+  --os-win: #5fb3ff;
   --bg: #141311; --panel: #1e1c1a; --side: #191816; --ink: #ece7e0; --muted: #aba49a; --line: #34302b;
   --accent: #ffb95c; --primary: #ffb95c; --on-primary: #3a2200; --accent-bg: #3a2a10; --on-accent-bg: #ffddb0;
   --me: #33270f; --me-line: #4a3816; --peer: #262420; --code: #2a2724; --ok: #6dd58c; --busy: #ffb95c; --err: #f2948f;
@@ -97,12 +99,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dot.idle { background: var(--ok); }
 @keyframes pulse { 50% { opacity: .35; } }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); flex: none; }
-.host { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
-.host:first-child { padding-top: 4px; }
+/* A computer's heading: clearly above its sessions (bigger, bolder, full ink, a rule below), with an OS icon about
+   1.5x the text height. Tapping it folds that computer's sessions away. */
+.host { padding: 6px 0 2px; }
+.host:not(:first-child) { margin-top: 6px; }
 /* The group heading stays at the top of the list while its sessions scroll under it. */
 .sessions .host { position: sticky; top: -8px; z-index: 1; background: var(--side); }
-.host-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.host-n { font-weight: 400; }
+.host-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0;
+  border-bottom: 1.5px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 17px;
+  font-weight: 700; text-align: left; cursor: pointer; }
+.host-btn:hover .host-name { color: var(--accent); }
+.host.shut .host-btn { border-bottom-color: transparent; }
+.os-ico { width: 25px; height: 25px; flex: none; }
+.os-ink { fill: currentColor; }
+.os-win { fill: var(--os-win); }
+.os-hole { fill: var(--side); }
+.host-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-n { flex: 1; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.host-chev { flex: none; color: var(--muted); transition: transform .15s; }
+.host.shut .host-chev { transform: rotate(-90deg); }
 .sess-sub, .sess-last { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-foot { padding: 8px 12px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
 .diag { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

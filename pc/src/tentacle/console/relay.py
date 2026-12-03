@@ -42,6 +42,7 @@ from ..config import MACHINE_ID_RE
 from .auth import Logins, RateLimit, token_matches, verify_password
 
 log = logging.getLogger("tentacle.console.relay")
+OS_KINDS = ("wsl", "linux", "macos", "windows")   # optional `os` of an agent's hello
 
 WEB_ROOT = Path(__file__).resolve().parent / "web"
 COOKIE = "tcs"
@@ -122,6 +123,7 @@ class Machine:
         self.peer = peer
         self.id: str | None = None
         self.name = ""
+        self.os = ""                # "wsl" | "linux" | "macos" | "windows"; "" from older agents
         self.since = _now_ms()
         self.sessions: list = []
 
@@ -363,7 +365,7 @@ class Relay:
         online = self._online()
         return {"t": "agent", "online": bool(online), "since": max((m.since for m in online), default=0),
                 "name": " · ".join(m.name for m in online),
-                "machines": [{"id": m.id, "name": m.name, "since": m.since} for m in online],
+                "machines": [{"id": m.id, "name": m.name, "since": m.since, "os": m.os} for m in online],
                 "web": self._web_version()}
 
     def _sessions(self) -> dict:
@@ -530,6 +532,8 @@ class Relay:
             name = " ".join(name.split())[:80] if isinstance(name, str) else ""
             mid = msg.get("machine") if t == "hello" else None
             mid = mid if isinstance(mid, str) and MACHINE_ID_RE.match(mid) else self.cfg.legacy_machine_id
+            kind = msg.get("os") if t == "hello" else None
+            m.os = kind if kind in OS_KINDS else ""
             self._register(m, mid, name)
         if t == "hello":
             return

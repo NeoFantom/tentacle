@@ -58,3 +58,18 @@ class ComputerNameTests(unittest.TestCase):
         self.run.return_value = subprocess.CompletedProcess([], 0, "")
         self.hostname.return_value = label
         self.assertEqual(device_name.computer_name(), label[:80])
+
+
+class OsKindTests(unittest.TestCase):
+    def test_each_system(self):
+        wsl_kernel = "Linux version 6.6.87.2-microsoft-standard-WSL2 (gcc) #1 SMP"
+        self.assertEqual(device_name.os_kind("Linux", wsl_kernel, {}), "wsl")
+        self.assertEqual(device_name.os_kind("Linux", "Linux version 6.8.0-generic", {"WSL_DISTRO_NAME": "Ubuntu"}), "wsl")
+        self.assertEqual(device_name.os_kind("Linux", "Linux version 6.8.0-generic (buildd@ubuntu)", {}), "linux")
+        self.assertEqual(device_name.os_kind("Darwin", None, {}), "macos")
+        self.assertEqual(device_name.os_kind("Windows", None, {}), "windows")
+        self.assertEqual(device_name.os_kind("FreeBSD", None, {}), "")
+
+    def test_unreadable_proc_version_is_plain_linux(self):
+        with mock.patch.object(device_name.Path, "read_text", side_effect=OSError):
+            self.assertEqual(device_name.os_kind("Linux", None, {}), "linux")

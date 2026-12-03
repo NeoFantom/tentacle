@@ -570,6 +570,29 @@ class WebPageTests(unittest.TestCase):
             self.assertIn(guard, body)
         self.assertLess(body.index("if (busy) return;"), body.index("location.reload()"))
 
+    def test_computer_headings_fold_and_show_the_os(self):
+        """With several computers each heading shows an OS icon, the name and "· n", and folds its sessions away;
+        the folded computers are remembered."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        body = js[js.index("  function renderSessions"):js.index("  function sessItem")]
+        self.assertIn('${osIcon(mc.os)}<span class="host-name">', body)
+        self.assertIn('<span class="host-n">· ${mine.length}</span>', body)
+        self.assertIn('(shut ? "" : mine.map(sessItem).join(""))', body)
+        self.assertIn('aria-expanded="${!shut}"', body)
+        fold = js[js.index("  function foldHost"):js.index("  const TUX")]
+        self.assertIn('store.set("console.foldedHosts"', fold)
+        self.assertIn('if (host) { foldHost(host.dataset.mid); return; }', js)
+        for kind in ("linux", "macos", "windows", "wsl"):
+            self.assertRegex(js, rf"\n    {kind}: `<")
+            self.assertEqual(js.count(f'"os_{kind}"'), 2)                 # both languages
+        self.assertIn("Simple Icons 13.21.0, CC0-1.0", js)
+        self.assertIn('return `<svg class="os-ico" viewBox="0 0 24 24"', js)
+        self.assertIn("OS_ICONS[kind] || COMPUTER", js)                      # unknown or missing: a plain computer
+        css = (self.WEB / "app.css").read_text(encoding="utf-8")
+        self.assertIn(".sessions .host { position: sticky;", css)
+        self.assertIn(".os-ico { width: 25px; height: 25px;", css)
+        self.assertEqual(css.count("--os-win:"), 3)                          # light, dark (system), dark (forced)
+
     def test_strings_have_both_languages(self):
         """The mode labels exist in English and Chinese."""
         js = (self.WEB / "app.js").read_text(encoding="utf-8")
