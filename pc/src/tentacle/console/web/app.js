@@ -553,7 +553,7 @@
     if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "sub", keys: S.cur ? [S.cur] : [] }));
   }
   function onMessage(m) {
-    if (m.t === "agent") { setMachines(m); setAgent(m.online); setComputer(m.name); renderSessions(); }
+    if (m.t === "agent") { setMachines(m); setAgent(m.online); setComputer(m.name); renderSessions(); checkWeb(m.web); }
     else if (m.t === "sessions") {
       S.sessions = m.list || [];
       for (const session of S.sessions) S.sessionVia.set(session.key, session.via);
@@ -681,7 +681,7 @@
     S.atts = []; renderThumbs(); attachMenu(false);
     setFull(false);
     $("#via").classList.remove("err");
-    renderSessions(); renderHead();
+    renderSessions(); renderHead(); renderComputer();
     $("#turns").innerHTML = ""; $("#empty").hidden = false; $("#empty").textContent = t("loading");
     renderPending();
     subscribe();
@@ -1492,14 +1492,44 @@
   // ---------- Which computer this is ----------
   function setComputer(name) {
     if (typeof name !== "string" || !name.trim()) return;
-    S.computer = name.trim();
-    // With several computers the relay's name is all of theirs joined ("A · B"); that does not fit the drawer's
-    // header and, cut off, reads as the first computer's name. Say how many instead; each group has its name.
-    const label = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;
-    $("#computer-name").textContent = label;
-    $("#ab-name").textContent = label;
-    document.title = `${S.computer} · ${t("pageTitle")}`;
+    S.computer = name.trim();   // with several computers, the relay joins their names ("A · B")
+    renderComputer();
   }
+  // Which computer the page is about. The drawer lists every computer's sessions, so its header says how many there
+  // are (the joined names would be cut off and read as the first computer's name). The app bar and the tab title
+  // follow the open session: its own computer's name; with no session open, the same as the drawer header.
+  function computerLabel() { return multiMachine() ? t("computers", { n: S.machines.length }) : S.computer; }
+  function renderComputer() {
+    const all = computerLabel(), mid = S.cur ? machineOf(S.cur) : "";
+    if (!all) return;             // nothing heard from the relay yet
+    const here = (mid && machineName(mid)) || all;
+    $("#computer-name").textContent = all;
+    $("#ab-name").textContent = here;
+    document.title = `${here} · ${t("pageTitle")}`;
+  }
+
+  // ---------- Keep the page on the relay's version ----------
+  // The app keeps this page open for days. After the relay is upgraded the WebSocket reconnects, but the page would
+  // keep running its old script; the relay's `agent` status names its page version, so reload at a moment that
+  // loses nothing (nothing typed or attached, no dialog or drawer open), trying again when the app is hidden or shown.
+  const WEB = (document.querySelector('meta[name="tentacle-web"]') || {}).content || "";
+  let staleFor = "";
+  function checkWeb(v) {
+    if (!WEB || typeof v !== "string" || !v || v === WEB) return;
+    staleFor = v;
+    reloadIfIdle();
+  }
+  function reloadIfIdle() {
+    // Once per version and tab (sessionStorage survives the reload), so a stale cache can never cause a loop.
+    let done = null; try { done = sessionStorage.getItem("console.reloadedFor"); } catch {}
+    if (!staleFor || done === staleFor) return;
+    const busy = $("#input").value.trim() || S.atts.length || Object.values(S.drafts).some(Boolean)
+      || document.querySelector("dialog[open]") || $("#app").classList.contains("drawer");
+    if (busy) return;
+    try { sessionStorage.setItem("console.reloadedFor", staleFor); } catch { return; }
+    location.reload();
+  }
+  document.addEventListener("visibilitychange", reloadIfIdle);
 
   // ---------- This phone (only inside the Tentacle app) ----------
   // The app injects a read-only bridge: status() returns the phone side's state as JSON and

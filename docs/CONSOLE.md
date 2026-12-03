@@ -426,7 +426,14 @@ strips the prefix again on the way to the agent; each agent's `subs` lists only
 its own keys. `dirs` and `spawn` take `machine` (optional while one computer is
 connected). The page's `agent` status carries `machines`
 (`[{id, name, since}]`, connected computers only) besides `online`, `since`
-and `name` (the names joined with " · ").
+and `name` (the names joined with " · "), and `web`: a hash of the relay's
+page files, also stamped into the served `index.html` as
+`<meta name="tentacle-web">`. A page whose stamp differs (left open across a
+relay upgrade) reloads itself once, when nothing typed, attached or open would
+be lost. The page's bars name a computer as follows: the session list's header
+says how many computers are connected (or the one's name); the app bar and the
+tab title name the open session's computer, or fall back to the list header's
+label when no session is open.
 `force` (with `cid`) replies `{"how": "send-now" | "interrupt" | "idle"}`. HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an

@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "With several computers connected, the console's top bar names the computer of the session you have open, and an open console page picks up a server update by itself."
+      ],
+      "zh": [
+        "连着多台电脑时，控制台顶栏显示当前打开的会话所在的电脑；服务器更新后，开着的控制台页面会自己刷新到新版本。"
+      ]
+    },
+    {
       "version": "0.15.4",
       "en": [
         "The console can show the sessions of several computers at once, grouped under each computer's name; pull down to refresh it and swipe from the left edge to open the session list.",

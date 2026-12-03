@@ -536,11 +536,39 @@ class WebPageTests(unittest.TestCase):
     def test_several_computers_header_says_how_many(self):
         """With several computers the drawer header shows their count, not the joined names cut off by an ellipsis."""
         js = (self.WEB / "app.js").read_text(encoding="utf-8")
-        body = js[js.index("function setComputer"):js.index("// ---------- This phone")]
-        self.assertIn('const label = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;', body)
-        self.assertIn('$("#computer-name").textContent = label;', body)
+        body = js[js.index("function setComputer"):js.index("// ---------- Keep the page")]
+        self.assertIn('return multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;', body)
+        self.assertIn('$("#computer-name").textContent = all;', body)
+        self.assertNotIn("S.computer}", body)           # the joined names never reach a label or the tab title
         css = (self.WEB / "app.css").read_text(encoding="utf-8")
         self.assertIn(".sessions .host { position: sticky;", css)
+
+    def test_app_bar_names_the_open_sessions_computer(self):
+        """The app bar and tab title name the open session's computer (from its "<machine id>:" key); with no
+        session open they fall back to the drawer header's label."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        body = js[js.index("function renderComputer"):js.index("// ---------- Keep the page")]
+        self.assertIn('mid = S.cur ? machineOf(S.cur) : ""', body)
+        self.assertIn("const here = (mid && machineName(mid)) || all;", body)
+        self.assertIn('$("#ab-name").textContent = here;', body)
+        self.assertIn("document.title = `${here} · ${t(\"pageTitle\")}`;", body)
+        select = js[js.index("  function select(key"):js.index("  // On narrow screens")]
+        self.assertIn("renderComputer();", select)
+        self.assertEqual(js.count('$("#ab-name").textContent'), 1)
+
+    def test_page_reloads_when_the_relay_serves_a_new_version(self):
+        """A page left open across a relay upgrade reloads once, only when nothing typed or open would be lost."""
+        html = (self.WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<meta name="tentacle-web" content="">', html)
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("checkWeb(m.web)", js)
+        body = js[js.index("function reloadIfIdle"):js.index("// ---------- This phone")]
+        self.assertIn('done === staleFor) return;', body)
+        self.assertIn('sessionStorage.setItem("console.reloadedFor", staleFor)', body)
+        for guard in ('$("#input").value.trim()', "S.atts.length", "Object.values(S.drafts).some(Boolean)",
+                      'document.querySelector("dialog[open]")', '$("#app").classList.contains("drawer")'):
+            self.assertIn(guard, body)
+        self.assertLess(body.index("if (busy) return;"), body.index("location.reload()"))
 
     def test_strings_have_both_languages(self):
         """The mode labels exist in English and Chinese."""

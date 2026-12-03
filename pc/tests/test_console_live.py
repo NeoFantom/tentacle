@@ -7,6 +7,7 @@ import base64
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -157,6 +158,9 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         status, headers, body = await asyncio.to_thread(_http, self.base)
         self.assertEqual(status, 200)
         self.assertRegex(body, rb'src="app\.js\?v=[0-9a-f]{12}"')     # cache-busting asset URLs
+        web = re.search(rb'<meta name="tentacle-web" content="([0-9a-f]{12})">', body)  # the page's version stamp
+        self.assertIsNotNone(web)
+        self.assertEqual(self.relay._web_version(), web.group(1).decode())
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         status, headers, _ = await asyncio.to_thread(_http, self.base + "app.js", {"If-None-Match": "x"})
         self.assertEqual(status, 200)
@@ -261,6 +265,7 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and m.get("name"))
         self.assertEqual((m["online"], m["name"]), (True, "Test box"))
         self.assertEqual([(x["id"], x["name"]) for x in m["machines"]], [("test-box", "Test box")])
+        self.assertRegex(m["web"], r"^[0-9a-f]{12}$")        # a page left open notices a relay upgrade
         m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and m["list"])
         s = m["list"][0]
         self.assertEqual((s["key"], s["cwd"], s["account"], s["via"]), (key, self.cwd, "claude-test", "tmux"))

@@ -149,6 +149,7 @@ class Relay:
         self.names: dict[str, str] = {}          # machine id -> last display name, for offline messages
         self.pending: dict[str, tuple[Peer, object, asyncio.TimerHandle, str, str]] = {}  # fid -> (page, rid, timer, machine, op)
         self.static: dict[str, tuple[bytes, str, str]] = {}
+        self.web_version: str | None = None
         self.server = None
         self.pages_dir = Path(cfg.pages_dir).expanduser().resolve() if cfg.pages_dir else None
         self.page_key = hashlib.sha256(("tentacle-console-pages:" + cfg.password_hash).encode()).digest()
@@ -301,13 +302,27 @@ class Relay:
 
     def _versioned(self, html: bytes) -> bytes:
         """Point index.html at app.js/app.css with a content hash in the query, so a CDN or browser
-        that caches scripts for hours (ignoring no-cache) still picks up a new version at once."""
+        that caches scripts for hours (ignoring no-cache) still picks up a new version at once, and
+        stamp the page with the version of the whole page (see `_web_version`)."""
         for name in ("app.js", "app.css"):
             f = self.web_root / name
             if f.is_file():
                 v = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
                 html = html.replace(f'"{name}"'.encode(), f'"{name}?v={v}"'.encode())
-        return html
+        return html.replace(b'name="tentacle-web" content=""',
+                            f'name="tentacle-web" content="{self._web_version()}"'.encode())
+
+    def _web_version(self) -> str:
+        """A hash of index.html, app.js and app.css. A page left open across a relay upgrade keeps
+        running its old script after the WebSocket reconnects; the `agent` status carries this so
+        the page can notice and reload."""
+        if self.web_version is None:
+            h = hashlib.sha256()
+            for name in ("index.html", "app.js", "app.css"):
+                f = self.web_root / name
+                h.update(name.encode() + b"\0" + (f.read_bytes() if f.is_file() else b"") + b"\0")
+            self.web_version = h.hexdigest()[:12]
+        return self.web_version
 
     def _static(self, rel: str, headers) -> Response:
         if "\\" in rel or "\0" in rel or any(part in ("", ".", "..") or part.startswith(".")
@@ -348,7 +363,8 @@ class Relay:
         online = self._online()
         return {"t": "agent", "online": bool(online), "since": max((m.since for m in online), default=0),
                 "name": " · ".join(m.name for m in online),
-                "machines": [{"id": m.id, "name": m.name, "since": m.since} for m in online]}
+                "machines": [{"id": m.id, "name": m.name, "since": m.since} for m in online],
+                "web": self._web_version()}
 
     def _sessions(self) -> dict:
         out = []
