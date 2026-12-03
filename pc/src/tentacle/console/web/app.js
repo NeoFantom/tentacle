@@ -687,7 +687,9 @@
     subscribe();
     loadHistory(true);
   }
-  // On narrow screens, swipe right in the middle 80% to open the drawer; reserve edges for browser gestures and ignore horizontal scrollers.
+  // On narrow screens, swipe right to open the drawer, ignoring horizontal scrollers. A browser keeps its screen
+  // edges for its own back/forward swipes, so there the swipe must start in the middle 80%; the app's WebView has no
+  // such gestures, and its left edge is exactly where people start this swipe, so in the app it may start anywhere.
   const NARROW_Q = "(max-width: 860px), (pointer: coarse) and (max-width: 1366px)"; // Keep this query aligned with the mobile breakpoint in app.css.
   const narrow = () => window.matchMedia(NARROW_Q).matches;
   function drawer(open, viaHistory) {
@@ -712,11 +714,66 @@
     const open = $("#app").classList.contains("drawer");
     if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) {
       const w = window.innerWidth;
-      if (!open && dx > 0 && tx > 0.1 * w && tx < 0.9 * w && !txScroll) drawer(true);
+      const fromOk = phone ? tx < 0.9 * w : tx > 0.1 * w && tx < 0.9 * w;
+      if (!open && dx > 0 && fromOk && !txScroll) drawer(true);
       else if (open && dx < 0) drawer(false);
     }
     tx = null;
   }, { passive: true });
+
+  // Pull to refresh, in the app only (a phone browser has its own): pulling down where nothing can scroll further up
+  // (a list at its top, the bars, an empty page) reloads the page once pulled far enough.
+  const PULL = { y0: null, x0: 0, d: 0, el: null, on: false };
+  const PULL_AT = 64;   // px the indicator must travel (half the finger's travel) before release reloads
+  const ptr = () => PULL.el || (PULL.el = Object.assign(document.body.appendChild(document.createElement("div")), {
+    className: "ptr", innerHTML: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg>',
+  }));
+  function scrollsUp(el) {
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (el.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
+  }
+  function pullShow(d, release) {
+    const el = ptr();
+    el.style.transition = release ? "transform .2s ease, opacity .2s ease" : "none";
+    el.style.transform = `translateY(${Math.min(d, PULL_AT * 1.4)}px) rotate(${d * 4}deg)`;
+    el.style.opacity = String(Math.min(1, d / PULL_AT));
+    el.classList.toggle("armed", d >= PULL_AT);
+  }
+  function setupPull() {   // called once the app's bridge is known (see "This phone" below)
+    document.addEventListener("touchstart", (e) => {
+      const target = e.target;
+      PULL.y0 = null;
+      if (e.touches.length !== 1 || document.querySelector("dialog[open]") || target.closest("textarea, input, select, .ab-menu") || scrollsUp(target)) return;
+      PULL.y0 = e.touches[0].clientY; PULL.x0 = e.touches[0].clientX; PULL.d = 0; PULL.on = false;
+    }, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (PULL.y0 === null) return;
+      const t = e.touches[0], dy = t.clientY - PULL.y0, dx = t.clientX - PULL.x0;
+      if (!PULL.on) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { PULL.y0 = null; return; }   // a sideways swipe
+        if (dy < 10) { if (dy < -10) PULL.y0 = null; return; }
+        if (scrollsUp(e.target)) { PULL.y0 = null; return; }
+        PULL.on = true;
+      }
+      PULL.d = Math.max(0, dy / 2);
+      pullShow(PULL.d, false);
+    }, { passive: true });
+    const pullEnd = (e) => {
+      if (PULL.y0 === null) return;
+      PULL.y0 = null;
+      if (!PULL.on) return;
+      PULL.on = false;
+      if (e.type === "touchend" && PULL.d >= PULL_AT) {
+        ptr().classList.add("spin");
+        pullShow(PULL_AT, true);
+        setTimeout(() => location.reload(), 150);
+      } else pullShow(0, true);
+    };
+    document.addEventListener("touchend", pullEnd, { passive: true });
+    document.addEventListener("touchcancel", pullEnd, { passive: true });
+  }
 
   // ---------- History and live updates ----------
   async function loadHistory(initial) {
@@ -1436,8 +1493,11 @@
   function setComputer(name) {
     if (typeof name !== "string" || !name.trim()) return;
     S.computer = name.trim();
-    $("#computer-name").textContent = S.computer;
-    $("#ab-name").textContent = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;
+    // With several computers the relay's name is all of theirs joined ("A · B"); that does not fit the drawer's
+    // header and, cut off, reads as the first computer's name. Say how many instead; each group has its name.
+    const label = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;
+    $("#computer-name").textContent = label;
+    $("#ab-name").textContent = label;
     document.title = `${S.computer} · ${t("pageTitle")}`;
   }
 
@@ -1492,6 +1552,7 @@
   }
   if (phone) {
     document.documentElement.classList.add("in-app");
+    setupPull();
     $("#app-bar").hidden = false;
     $("#ab-sessions").addEventListener("click", () => drawer(!$("#app").classList.contains("drawer")));
     const abMenu = (open, viaHistory) => {

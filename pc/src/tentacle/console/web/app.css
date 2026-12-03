@@ -65,7 +65,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .agent-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); }
 .agent-dot.on { background: var(--ok); }
 .side-head-r { display: flex; align-items: center; gap: 6px; }
-.new-sess { color: var(--accent); font-weight: 600; }
+.new-sess { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .link.danger:hover { color: var(--err); }
 .badge.bg { border-color: var(--accent); color: var(--accent); }
 
@@ -99,6 +99,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); flex: none; }
 .host { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
 .host:first-child { padding-top: 4px; }
+/* The group heading stays at the top of the list while its sessions scroll under it. */
+.sessions .host { position: sticky; top: -8px; z-index: 1; background: var(--side); }
 .host-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .host-n { font-weight: 400; }
 .sess-sub, .sess-last { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -420,3 +422,12 @@ html, body { overflow-x: hidden; }
 /* The bar stays on top while the session drawer is open; start the drawer below it so the drawer's header
    ("+ New session") is not hidden under the bar. Only matters where the drawer is fixed (narrow layout). */
 .in-app .side { top: 60px; }
+
+/* Pull to refresh (in the app): a round arrow comes down from under the top bar; past the threshold it fills, and
+   releasing reloads the page. */
+.ptr { position: fixed; z-index: 44; top: 12px; left: 50%; width: 38px; height: 38px; margin-left: -19px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--panel); color: var(--accent); border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .18); opacity: 0; pointer-events: none; transform: translateY(0); }
+.ptr.armed { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ptr.spin svg { animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
