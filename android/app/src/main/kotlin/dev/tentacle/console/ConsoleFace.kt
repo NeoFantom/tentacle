@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -84,6 +85,11 @@ class ConsoleFace(
     private var bridgeInstalled = false
     private var lastPhoneStatus = ""
     @Volatile var active = false
+        set(value) {
+            if (field == value) return
+            field = value
+            webView?.let { it.post { claimLeftEdge(it) } }
+        }
     private val subscriptions = mutableListOf<AutoCloseable>()
     private val statusRefresh = object : Runnable {
         override fun run() {
@@ -173,6 +179,7 @@ class ConsoleFace(
         }
     }.apply {
         setBackgroundColor(consoleBackground())
+        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> claimLeftEdge(v) }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -276,6 +283,23 @@ class ConsoleFace(
                 return true
             }
         }
+    }
+
+    /**
+     * Android's back gesture owns the screen's left edge, which is where people start the swipe that opens
+     * the console's session drawer. While this face is in front, give a band of that edge to the page (the
+     * system honours at most 200dp per edge); the rest of the edge, and the right edge, still go back.
+     */
+    private fun claimLeftEdge(v: View) {
+        if (Build.VERSION.SDK_INT < 29) return
+        if (!active || v.height == 0) {
+            v.systemGestureExclusionRects = emptyList()
+            return
+        }
+        val width = maxOf(v.rootWindowInsets?.systemGestureInsets?.left ?: 0, dp(24))
+        val band = minOf(dp(EDGE_BAND_DP), v.height)
+        val top = ((v.height * 0.55f).toInt() - band / 2).coerceIn(0, v.height - band)
+        v.systemGestureExclusionRects = listOf(Rect(0, top, width, top + band))
     }
 
     private fun routeNavigation(url: String): Boolean {
@@ -644,6 +668,7 @@ class ConsoleFace(
     companion object {
         const val FILE_REQUEST = 5_401
         private const val STATUS_REFRESH_MS = 5_000L
+        private const val EDGE_BAND_DP = 200
         private const val PAGE = "page"
         private const val FORM = "form"
         private const val ERROR = "error"
