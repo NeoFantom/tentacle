@@ -316,8 +316,12 @@ class ReviewRunner:
 
         The pushed merge commit is a new head, so the reviewer looks at it again."""
         number = int(pr["number"])
-        info = gh.json("pr", "view", str(number), "--repo", pr_repo,
-                       "--json", "mergeable,headRefName,isCrossRepository")
+        for wait in (0, 5, 10):   # GitHub computes mergeability lazily (UNKNOWN at first)
+            time.sleep(wait)
+            info = gh.json("pr", "view", str(number), "--repo", pr_repo,
+                           "--json", "mergeable,headRefName,isCrossRepository")
+            if not isinstance(info, dict) or info.get("mergeable") != "UNKNOWN":
+                break
         if not isinstance(info, dict) or info.get("mergeable") != "CONFLICTING":
             return
         branch = info.get("headRefName")
