@@ -138,6 +138,34 @@ bursts, disconnects a session whose own network was lost, and otherwise probes
 the existing SSH session before replacing it. The Tailscale node is told about
 the new interfaces immediately.
 
+## Several computers, several phones
+
+**Several computers, one phone.** Every way in is an ordinary server on the
+phone with one Bearer token, and the phone serves each request on its own, so
+any number of computers can use the same phone at the same time: run
+`tentacle pair '<link>'` with the same pairing link on each of them. Nothing on
+the phone is per-computer. The few things that are shared stay correct with
+several readers: notification and SMS feeds are read with each computer's own
+cursor, and an app request is claimed by whichever `requests watch` takes it
+first (the app's "last checked" shows the latest poll of any computer).
+
+**Several phones, one computer.** `[phone]` is the default phone. Pair another
+one under a name and address it with `--phone NAME` (before the command), or
+set `TENTACLE_PHONE=NAME` for a shell or a service:
+
+```bash
+tentacle --phone tablet pair '<link from the second phone>'   # writes [phones.tablet]
+tentacle phones                                               # * default, tablet
+tentacle --phone tablet ls Download
+TENTACLE_PHONE=tablet tentacle notifications
+```
+
+A named phone keeps its own downloads and caches under
+`<data_dir>/phones/NAME/`, so the two phones' recordings, transcripts and path
+caches never mix. Each phone has its own token, pairing link and ways in; all
+the modes above work per phone (for example, each phone with the SSH tunnel
+needs its own remote port and URL path on the server).
+
 ## Own server mode (SSH reverse tunnel)
 
 ```

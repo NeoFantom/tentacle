@@ -89,6 +89,10 @@ def add_commands(subparsers) -> None:
             parser.add_argument("--local-time", action="store_true",
                                 help="show times in the computer's timezone")
 
+    phones = subparsers.add_parser("phones", help="list the paired phones (choose one with --phone NAME)")
+    phones.add_argument("--json", action="store_true", help="print JSON")
+    phones.set_defaults(func=_phones_command, needs_config=False)   # lists all, whatever --phone says
+
     doctor = subparsers.add_parser("doctor", help="check configuration and dependencies")
     doctor.add_argument("--json", action="store_true", help="print JSON")
     doctor.set_defaults(func=_doctor_command, needs_config=False)
@@ -122,11 +126,14 @@ def _pair(args) -> dict:
     path = Path(config._expand(str(args.config))) if args.config else config.default_config_path()
     if not path.exists():
         config.init(path)
-    cfg = config.load(path)
+    config.load(path)   # refuse to edit a config that does not load
+    # --phone NAME pairs another phone under [phones.NAME]; without it the default [phone] is (re)paired.
+    name = getattr(args, "phone", None)
     # The first URL also goes to phone.url so older clients keep working.
-    config.set_values(path, "phone", {"url": urls[0], "urls": urls if len(urls) > 1 else [],
-                                      "token": token})
-    cfg.phone.url, cfg.phone.urls, cfg.phone.token = urls[0], urls if len(urls) > 1 else [], token
+    config.set_values(path, config.phone_section(name), {"url": urls[0], "urls": urls if len(urls) > 1 else [],
+                                                         "token": token})
+    cfg = config.load(path)
+    config.select_phone(cfg, name)
     client = PhoneClient(cfg.phone, cfg.data_dir)
     return _ping_result(client)
 
@@ -378,10 +385,30 @@ def doctor(cfg) -> list[tuple[str, bool, str]]:
     return checks
 
 
+def _phones_command(args, cfg) -> int:
+    """The default phone ([phone]) and every [phones.NAME]; no network access."""
+    try:
+        cfg = config.load(args.config)
+    except config.ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    rows = [{"name": name, "default": name == config.DEFAULT_PHONE,
+             "urls": list(p.urls) or ([p.url] if p.url else []), "paired": bool(p.url or p.urls)}
+            for name, p in [(config.DEFAULT_PHONE, cfg.phone), *sorted(cfg.phones.items())]]
+    if args.json:
+        _emit(rows)
+        return 0
+    for r in rows:
+        urls = r["urls"][0] + (f"  (+{len(r['urls']) - 1} more)" if len(r["urls"]) > 1 else "") if r["urls"] else "(not paired)"
+        print(f"{'*' if r['default'] else ' '} {r['name']:<16} {urls}")
+    return 0
+
+
 def _doctor_command(args, cfg) -> int:
     try:
         if cfg is None:
             cfg = config.load(args.config)
+            config.select_phone(cfg, getattr(args, "phone", None))
             config.override_url(cfg, getattr(args, "url", None))
         with redirect_stdout(sys.stderr):
             checks = doctor(cfg)

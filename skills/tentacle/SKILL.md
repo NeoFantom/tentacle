@@ -12,6 +12,10 @@ notifications and local transcription cache. Phone paths can be
 relative to shared storage (`Download`, `DCIM/Camera`)
 or absolute (`/storage/emulated/0/...`). Configuration is discoverable through
 `tentacle config path` and `tentacle config show` (secrets masked).
+With several paired phones, `tentacle phones` lists them; commands use the
+default one unless `--phone NAME` comes before the command (or
+`TENTACLE_PHONE=NAME` is set). Ask which phone when the owner's words do not
+make it clear.
 Run `tentacle requests list` to see what the phone owner has asked the computer
 to change; do not start the watcher or act on a request unless explicitly asked.
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import os
+import re
 import shlex
 import tomllib
 from dataclasses import dataclass, field
@@ -182,10 +183,25 @@ def _check_positive(value, where: str, name: str, *, integer: bool = False) -> N
         raise ConfigError(f"[{where}] {name} must be a positive {'integer' if integer else 'number'}")
 
 
+MACHINE_ID_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
+
+
+def machine_id_from(name: str) -> str:
+    """A console machine id from a host or display name: lower-case letters, digits and dashes."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40].strip("-")
+    return slug or "computer"
+
+
+def _check_machine_id(value: str, where: str, name: str) -> None:
+    if not MACHINE_ID_RE.match(value):
+        raise ConfigError(f"[{where}] {name} must be 1-40 lower-case letters, digits or '-' "
+                          f"(not starting or ending with '-')")
+
+
 @dataclass
 class ConsoleRelayConfig:
     """`tentacle console relay`: the web console's login page, static files and
-    the forwarder between browsers and one console agent. Stores no session content."""
+    the forwarder between browsers and the console agents (one per computer). Stores no session content."""
     listen: str = "127.0.0.1:8770"
     base_path: str = "/"
     password_hash: str = ""         # `tentacle console password`
@@ -194,11 +210,13 @@ class ConsoleRelayConfig:
     pages_dir: str = ""             # optional static pages served at <base>pages/<name>/ to logged-in users
     login_days: int = 90
     max_upload_mb: int = 30
+    legacy_machine_id: str = "computer"   # machine id for older agents that send none
 
     def __post_init__(self) -> None:
         where = "console.relay"
         _check_str_fields(self, where, ("listen", "base_path", "password_hash", "agent_token_sha256", "state_dir",
-                                        "pages_dir"))
+                                        "pages_dir", "legacy_machine_id"))
+        _check_machine_id(self.legacy_machine_id, where, "legacy_machine_id")
         host, sep, port = self.listen.rpartition(":")
         if not sep or not host or not port.isdigit() or not 0 <= int(port) < 65536:
             raise ConfigError(f"[{where}] listen must be HOST:PORT")
@@ -230,6 +248,7 @@ class ConsoleAgentConfig:
     """`tentacle console agent`: runs on the computer with the Claude Code sessions."""
     relay_url: str = ""             # the console's web address, e.g. https://example.com/console/
     display_name: str = ""          # this computer's name in the console; empty = host name
+    machine_id: str = ""            # this computer's stable id in the console; empty = from the host name
     token: str = ""
     token_file: str = ""
     token_env: str = ""
@@ -248,8 +267,10 @@ class ConsoleAgentConfig:
 
     def __post_init__(self) -> None:
         where = "console.agent"
-        _check_str_fields(self, where, ("relay_url", "display_name", "token", "token_file", "token_env",
-                                        "background_tmux_socket", "upload_dir", "usage_dir"))
+        _check_str_fields(self, where, ("relay_url", "display_name", "machine_id", "token", "token_file",
+                                        "token_env", "background_tmux_socket", "upload_dir", "usage_dir"))
+        if self.machine_id:
+            _check_machine_id(self.machine_id, where, "machine_id")
         if not isinstance(self.use_system_proxy, bool):
             raise ConfigError(f"[{where}] use_system_proxy must be true or false")
         for name in ("claude_dirs", "dir_roots"):
@@ -330,9 +351,26 @@ def _build_console(data: Any) -> ConsoleConfig:
     )
 
 
+PHONE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+DEFAULT_PHONE = "default"   # the name of the [phone] section on the command line
+
+
+def _build_phones(data: Any) -> dict[str, PhoneConfig]:
+    if not isinstance(data, dict):
+        raise ConfigError("[phones] must be a table of [phones.<name>] tables")
+    out = {}
+    for name, table in data.items():
+        if not PHONE_NAME_RE.match(name) or name == DEFAULT_PHONE:
+            raise ConfigError(f"[phones.{name}]: a phone name is 1-40 letters, digits, '-' or '_', "
+                              f"and not {DEFAULT_PHONE!r} (that is [phone])")
+        out[name] = _build(PhoneConfig, table, f"phones.{name}")
+    return out
+
+
 @dataclass
 class Config:
-    phone: PhoneConfig = field(default_factory=PhoneConfig)
+    phone: PhoneConfig = field(default_factory=PhoneConfig)    # the default phone; --phone NAME swaps in phones[NAME]
+    phones: dict[str, PhoneConfig] = field(default_factory=dict)
     storage: StorageConfig = field(default_factory=StorageConfig)
     sources: list[SourceConfig] = field(default_factory=list)
     calls: CallsConfig = field(default_factory=CallsConfig)
@@ -379,7 +417,7 @@ def example_text() -> str:
 
 
 def from_dict(data: dict) -> Config:
-    unknown = set(data) - set(_SECTIONS) - {"sources", "console"}
+    unknown = set(data) - set(_SECTIONS) - {"sources", "console", "phones"}
     if unknown:
         raise ConfigError(f"unknown section(s): {', '.join(sorted(unknown))}")
     kwargs: dict[str, Any] = {k: _build(cls, data[k], k) for k, cls in _SECTIONS.items() if k in data}
@@ -388,6 +426,8 @@ def from_dict(data: dict) -> Config:
         raise ConfigError("[[sources]] must be an array of tables")
     if "console" in data:
         kwargs["console"] = _build_console(data["console"])
+    if "phones" in data:
+        kwargs["phones"] = _build_phones(data["phones"])
     kwargs["sources"] = [_build(SourceConfig, s, f"sources[{i}]") for i, s in enumerate(srcs)]
     names = [s.name for s in kwargs["sources"]]
     if len(names) != len(set(names)):
@@ -457,6 +497,28 @@ def set_values(path: Path, section: str, values: dict[str, Any]) -> None:
     os.chmod(path, 0o600)
 
 
+def phone_section(name: str | None) -> str:
+    """Config section of a phone chosen with --phone: [phone] by default, else [phones.<name>]."""
+    if not name or name == DEFAULT_PHONE:
+        return "phone"
+    if not PHONE_NAME_RE.match(name):
+        raise ConfigError(f"invalid phone name {name!r}: use 1-40 letters, digits, '-' or '_'")
+    return f"phones.{name}"
+
+
+def select_phone(cfg: Config, name: str | None) -> None:
+    """Apply ``--phone NAME`` (or $TENTACLE_PHONE): that phone becomes ``cfg.phone`` for this command,
+    and its downloads and caches go to ``<data_dir>/phones/NAME`` so phones never share them."""
+    if phone_section(name) == "phone":
+        return
+    if name not in cfg.phones:
+        known = ", ".join([DEFAULT_PHONE, *sorted(cfg.phones)])
+        raise ConfigError(f"no phone named {name!r} (configured: {known}); pair it with "
+                          f"`tentacle --phone {name} pair '<link>'`")
+    cfg.phone = cfg.phones[name]
+    cfg.storage = dataclasses.replace(cfg.storage, data_dir=str(cfg.storage.path / "phones" / name))
+
+
 def override_url(cfg: Config, url: str | None) -> None:
     """Apply a command-line ``--url``: one fixed base URL, no path selection."""
     if url:
@@ -467,8 +529,9 @@ def override_url(cfg: Config, url: str | None) -> None:
 def masked(cfg: Config) -> dict:
     d = dataclasses.asdict(cfg)
     d["path"] = str(cfg.path) if cfg.path else None
-    if d["phone"]["token"]:
-        d["phone"]["token"] = d["phone"]["token"][:4] + "…"
+    for phone in [d["phone"], *d["phones"].values()]:
+        if phone["token"]:
+            phone["token"] = phone["token"][:4] + "…"
     if d["console"]["agent"]["token"]:
         d["console"]["agent"]["token"] = d["console"]["agent"]["token"][:4] + "…"
     return d

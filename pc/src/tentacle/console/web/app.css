@@ -97,6 +97,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dot.idle { background: var(--ok); }
 @keyframes pulse { 50% { opacity: .35; } }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); flex: none; }
+.host { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.host:first-child { padding-top: 4px; }
+.host-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-n { font-weight: 400; }
 .sess-sub, .sess-last { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-foot { padding: 8px 12px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
 .diag { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

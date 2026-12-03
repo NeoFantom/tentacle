@@ -262,8 +262,10 @@ tentacle console relay           # where the phone can reach it
 tentacle console agent           # on the computer running Claude Code
 ```
 
-Then enter the relay's address under **Settings → Console** in the app. Setup,
-reverse-proxy example and security notes: [Claude Code console](docs/CONSOLE.md).
+Then enter the relay's address under **Settings → Console** in the app. Several
+computers can connect agents to the same relay; their sessions appear in one
+list, grouped by computer. Setup, reverse-proxy example and security notes:
+[Claude Code console](docs/CONSOLE.md).
 
 ## Notifications from the computer
 
@@ -442,6 +444,11 @@ and also coexists with it. The app's "Copy pairing link" carries every address;
 the PC races them and picks the fastest working one automatically
 (`tentacle ping` shows the choice).
 
+Several computers can pair with the same phone (same link) and use it at once.
+One computer can use several phones: `tentacle --phone NAME pair '<link>'`
+pairs another one, `--phone NAME` or `TENTACLE_PHONE=NAME` selects it, and
+`tentacle phones` lists them ([details](docs/CONNECT.md#several-computers-several-phones)).
+
 ## Privacy and limitations
 
 The phone server is token-protected. Its file endpoints are read-only; enabled
@@ -540,7 +547,7 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 
 ### Claude Code 控制台（可选）
 
-应用主界面的 **控制台** 会在应用内打开一个网页控制台，用来查看和操作电脑上的 Claude Code 会话：活着的会话列表、完整历史、发消息和附件（经 tmux 输入，等同本人打字，因此会话需在 tmux 中运行）、5 秒内可撤回、子代理面板（正在跑的子代理及其当前动作）、用自己配置的启动命令新建会话（后台运行，或在电脑上打开一个终端窗口）、退出会话。电脑端运行 `tentacle console agent`，主动连到你自己运行的 `tentacle console relay`；relay 提供网页并用口令登录。安装：`pc/.venv/bin/pip install -e './pc[console]'`；用 `tentacle console password` 和 `tentacle console token` 生成口令哈希与代理令牌，在应用 **设置 → 控制台** 中填写 relay 的网址。服务器地址、令牌和启动命令都在配置文件里，不写进代码。详见 [Claude Code 控制台](docs/CONSOLE.md)。
+应用主界面的 **控制台** 会在应用内打开一个网页控制台，用来查看和操作电脑上的 Claude Code 会话：活着的会话列表、完整历史、发消息和附件（经 tmux 输入，等同本人打字，因此会话需在 tmux 中运行）、5 秒内可撤回、子代理面板（正在跑的子代理及其当前动作）、用自己配置的启动命令新建会话（后台运行，或在电脑上打开一个终端窗口）、退出会话。电脑端运行 `tentacle console agent`，主动连到你自己运行的 `tentacle console relay`；relay 提供网页并用口令登录。安装：`pc/.venv/bin/pip install -e './pc[console]'`；用 `tentacle console password` 和 `tentacle console token` 生成口令哈希与代理令牌，在应用 **设置 → 控制台** 中填写 relay 的网址。服务器地址、令牌和启动命令都在配置文件里，不写进代码。多台电脑可以各跑一个 agent 连同一个 relay，会话合在一个列表里、按电脑分组（每台电脑用 `[console.agent] machine_id` 区分）。详见 [Claude Code 控制台](docs/CONSOLE.md)。
 
 ### 配置与缓存
 
@@ -553,6 +560,8 @@ tentacle transcribe ./call.m4a --force -o ./transcript
 可选同一局域网、USB（`adb forward tcp:8765 tcp:8765`）、两端加入 Tailscale，或通过自己的服务器建立 SSH 反向隧道并用 HTTPS 访问，例如 `https://example.com/tentacle`。PC 支持带路径前缀的 URL；安卓内置 SSH 隧道留待后续实现，目前需要外部 SSH 客户端。详见 [连接说明](docs/CONNECT.md)。
 
 安卓同一时间只能运行一个 VPN，因此 Tailscale 应用不能与代理/VPN 应用同时运行。应用内置的 Tailscale 节点不占用 VPN，可以在代理应用开启时照常工作；SSH 隧道是普通 TCP 连接，同样可以共存。用“复制配对链接（全部地址）”配对后，电脑会自动选用最快的可用地址（`tentacle ping` 会显示所选路径）。
+
+多台电脑可以用同一个配对链接配对同一部手机并同时使用。一台电脑也可以用多部手机：`tentacle --phone 名字 pair '<链接>'` 配对另一部，之后用 `--phone 名字` 或环境变量 `TENTACLE_PHONE=名字` 选择，`tentacle phones` 列出全部；每部具名手机的下载与缓存放在 `<data_dir>/phones/名字/`。详见[连接说明](docs/CONNECT.md#several-computers-several-phones)。
 
 ### 隐私、限制与验证
 

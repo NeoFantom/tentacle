@@ -1,5 +1,7 @@
 """`tentacle console relay`: serves the web console, handles its password login
-and forwards messages between logged-in browsers and one console agent.
+and forwards messages between logged-in browsers and the console agents, one
+per computer. The sessions of every connected computer are merged into one
+list; each session key carries its computer's id (`<machine>:<agent key>`).
 
 It stores no session content: the session list and in-flight messages live in
 memory only. On disk it keeps <state_dir>/logins.json (sha256 of each login
@@ -36,6 +38,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
+from ..config import MACHINE_ID_RE
 from .auth import Logins, RateLimit, token_matches, verify_password
 
 log = logging.getLogger("tentacle.console.relay")
@@ -66,6 +69,7 @@ PAGE_CSP = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox a
 PAGE_TTL_MS = 7 * 86400 * 1000
 PAGE_TOKEN_RE = re.compile(r"^~([0-9a-z]{1,12})\.([A-Za-z0-9_-]{22})$")
 OFFLINE = "The console agent on the computer is offline (computer off, asleep or disconnected)."
+OFFLINE_NAMED = "{name} is offline (computer off, asleep or its console agent disconnected)."
 
 
 def _response(status: int, body: bytes, content_type: str, extra: dict | None = None) -> Response:
@@ -110,6 +114,28 @@ class Peer:
         self.task.cancel()
 
 
+class Machine:
+    """One connected console agent, i.e. one computer. Its id is set by its first message: the `machine`
+    of its `hello`, else the relay's `legacy_machine_id` (older agents send no id or no hello at all)."""
+
+    def __init__(self, peer: Peer):
+        self.peer = peer
+        self.id: str | None = None
+        self.name = ""
+        self.since = _now_ms()
+        self.sessions: list = []
+
+
+def key_out(mid: str, key) -> str:
+    return f"{mid}:{key}"
+
+
+def key_in(key: str) -> tuple[str, str]:
+    """A page's session key `<machine id>:<agent key>` → (machine id, agent key); ("", key) without a prefix."""
+    mid, sep, raw = key.partition(":")
+    return (mid, raw) if sep else ("", key)
+
+
 class Relay:
     def __init__(self, cfg, state_dir: Path, web_root: Path = WEB_ROOT):
         self.cfg = cfg
@@ -119,11 +145,9 @@ class Relay:
         self.limit = RateLimit()
         self.max_b64 = cfg.max_upload_mb * 1024 * 1024 * 4 // 3 + 4096
         self.browsers: set[Peer] = set()
-        self.agent: Peer | None = None
-        self.agent_since = 0
-        self.agent_name = ""          # the computer's display name, kept after the agent disconnects
-        self.sessions: list = []
-        self.pending: dict[str, tuple[Peer, object, asyncio.TimerHandle]] = {}
+        self.machines: dict[str, Machine] = {}   # connected agents by machine id
+        self.names: dict[str, str] = {}          # machine id -> last display name, for offline messages
+        self.pending: dict[str, tuple[Peer, object, asyncio.TimerHandle, str, str]] = {}  # fid -> (page, rid, timer, machine, op)
         self.static: dict[str, tuple[bytes, str, str]] = {}
         self.server = None
         self.pages_dir = Path(cfg.pages_dir).expanduser().resolve() if cfg.pages_dir else None
@@ -316,8 +340,21 @@ class Relay:
         else:
             await self._run_browser(ws)
 
+    def _online(self) -> list[Machine]:
+        return sorted(self.machines.values(), key=lambda m: (m.name.lower(), m.id))
+
     def _agent_status(self) -> dict:
-        return {"t": "agent", "online": self.agent is not None, "since": self.agent_since, "name": self.agent_name}
+        """`machines` lists the connected computers; `online`/`since`/`name` summarise them."""
+        online = self._online()
+        return {"t": "agent", "online": bool(online), "since": max((m.since for m in online), default=0),
+                "name": " · ".join(m.name for m in online),
+                "machines": [{"id": m.id, "name": m.name, "since": m.since} for m in online]}
+
+    def _sessions(self) -> dict:
+        out = []
+        for m in self._online():
+            out += m.sessions
+        return {"t": "sessions", "list": out}
 
     def _broadcast(self, obj, only=None) -> None:
         s = json.dumps(obj, ensure_ascii=False)
@@ -326,41 +363,46 @@ class Relay:
                 b.send(s)
 
     def _push_subs(self) -> None:
-        if self.agent:
-            keys = sorted({k for b in self.browsers for k in b.subs})
-            self.agent.send({"t": "subs", "keys": keys})
+        subs = [key_in(k) for b in self.browsers for k in b.subs]
+        for m in self.machines.values():
+            m.peer.send({"t": "subs", "keys": sorted({raw for mid, raw in subs if mid == m.id})})
+
+    def _register(self, m: Machine, mid: str, name: str) -> None:
+        m.id, m.name = mid, name or mid
+        old = self.machines.get(mid)
+        self.machines[mid] = m
+        self.names[mid] = m.name
+        if old is not None:       # the same computer reconnected (or two agents share an id): newest wins
+            log.warning("agent %s replaced an existing connection with the same machine id", mid)
+            self._fail_pending(mid, "The console agent reconnected.")
+            asyncio.ensure_future(old.peer.ws.close(4000, "replaced"))
+        log.info("agent connected: %s (%s)", mid, m.name)
+        self._broadcast(self._agent_status())
+        self._broadcast(self._sessions())
+        self._push_subs()
 
     async def _run_agent(self, ws) -> None:
-        peer = Peer(ws)
-        old = self.agent
-        self.agent = peer
-        self.agent_since = _now_ms()
-        if old is not None:
-            asyncio.ensure_future(old.ws.close(4000, "replaced"))
-        log.info("agent connected")
-        self._broadcast(self._agent_status())
-        self._push_subs()
+        m = Machine(Peer(ws))
         try:
             async for raw in ws:
                 if isinstance(raw, str):
-                    self._on_agent(raw)
+                    self._on_agent(m, raw)
         except ConnectionClosed:
             pass
         finally:
-            peer.close()
-            if self.agent is peer:
-                self.agent = None
-                self._fail_pending("The console agent disconnected.")
-                self.sessions = []
+            m.peer.close()
+            if m.id is not None and self.machines.get(m.id) is m:
+                del self.machines[m.id]
+                self._fail_pending(m.id, f"The console agent on {m.name} disconnected.")
                 self._broadcast(self._agent_status())
-                self._broadcast({"t": "sessions", "list": []})
-                log.info("agent disconnected")
+                self._broadcast(self._sessions())
+                log.info("agent disconnected: %s", m.id)
 
     async def _run_browser(self, ws) -> None:
         b = Peer(ws)
         self.browsers.add(b)
         b.send(self._agent_status())
-        b.send({"t": "sessions", "list": self.sessions})
+        b.send(self._sessions())
         try:
             async for raw in ws:
                 if isinstance(raw, str):
@@ -371,6 +413,10 @@ class Relay:
             self.browsers.discard(b)
             b.close()
             self._push_subs()
+
+    def _offline(self, mid: str | None) -> str:
+        name = self.names.get(mid or "")
+        return OFFLINE_NAMED.format(name=name) if name else OFFLINE
 
     def _on_browser(self, b: Peer, raw: str) -> None:
         try:
@@ -392,8 +438,21 @@ class Relay:
         if t != "req" or op not in OPS:
             return
         rid = m.get("rid")
-        if self.agent is None:
-            b.send({"t": "reply", "rid": rid, "ok": False, "transient": True, "error": OFFLINE})
+        # Which computer: the prefix of the session key; dirs/spawn name it in `machine`, which may be
+        # left out while exactly one computer is connected.
+        raw_key = ""
+        if op in ("dirs", "spawn"):
+            mid = str(m.get("machine") or "")
+            if not mid and len(self.machines) > 1:
+                b.send({"t": "reply", "rid": rid, "ok": False, "error": "Choose a computer first."})
+                return
+            if not mid and self.machines:
+                mid = next(iter(self.machines))
+        else:
+            mid, raw_key = key_in(str(m.get("key")))
+        agent = self.machines.get(mid)
+        if agent is None:
+            b.send({"t": "reply", "rid": rid, "ok": False, "transient": True, "error": self._offline(mid)})
             return
 
         def pick(a):
@@ -413,8 +472,8 @@ class Relay:
         timeout = 70 if op == "spawn" else 30 + b64 / 50_000   # spawn waits for Claude Code to start; ~50 KB/s for uploads
         loop = asyncio.get_running_loop()
         timer = loop.call_later(timeout, self._timeout, fid)
-        self.pending[fid] = (b, rid, timer)
-        fwd = {"t": "req", "id": fid, "op": op, "key": str(m.get("key"))}
+        self.pending[fid] = (b, rid, timer, agent.id, op)
+        fwd = {"t": "req", "id": fid, "op": op, "key": raw_key if op not in ("dirs", "spawn") else str(m.get("key"))}
         if op == "history":
             before = m.get("before")
             fwd.update(before=before if isinstance(before, int) else None,
@@ -434,7 +493,7 @@ class Relay:
                 fwd["files"] = files
         elif op in ("recall", "flush", "retry", "dismiss", "force"):
             fwd["cid"] = str(m.get("cid") or "")[:64]
-        self.agent.send(fwd)
+        agent.peer.send(fwd)
 
     def _timeout(self, fid: str) -> None:
         p = self.pending.pop(fid, None)
@@ -442,40 +501,55 @@ class Relay:
             p[0].send({"t": "reply", "rid": p[1], "ok": False, "transient": True,
                        "error": "The console agent did not answer."})
 
-    def _on_agent(self, raw: str) -> None:
+    def _on_agent(self, m: Machine, raw: str) -> None:
         try:
-            m = json.loads(raw)
+            msg = json.loads(raw)
         except ValueError:
             return
-        if not isinstance(m, dict):
+        if not isinstance(msg, dict):
             return
-        t = m.get("t")
+        t = msg.get("t")
+        if m.id is None:
+            name = msg.get("name") if t == "hello" else None
+            name = " ".join(name.split())[:80] if isinstance(name, str) else ""
+            mid = msg.get("machine") if t == "hello" else None
+            mid = mid if isinstance(mid, str) and MACHINE_ID_RE.match(mid) else self.cfg.legacy_machine_id
+            self._register(m, mid, name)
         if t == "hello":
-            name = m.get("name")
-            self.agent_name = " ".join(str(name).split())[:80] if isinstance(name, str) else ""
-            self._broadcast(self._agent_status())
-        elif t == "sessions":
-            self.sessions = m.get("list") if isinstance(m.get("list"), list) else []
-            self._broadcast({"t": "sessions", "list": self.sessions})
+            return
+        mid = m.id
+        if self.machines.get(mid) is not m:
+            return                  # replaced by a newer connection of the same computer
+        if t == "sessions":
+            raw_list = msg.get("list") if isinstance(msg.get("list"), list) else []
+            m.sessions = [{**s, "key": key_out(mid, s.get("key")), "machine": mid, "host": m.name}
+                          for s in raw_list if isinstance(s, dict)]
+            self._broadcast(self._sessions())
         elif t in ("events", "pending", "agents", "usage"):
-            key = str(m.get("key"))
+            key = key_out(mid, msg.get("key"))
             field = {"events": "events", "pending": "items", "agents": "agents", "usage": "usage"}[t]
-            body = {"t": t, "key": m.get("key"), field: m.get(field)}
+            body = {"t": t, "key": key, field: msg.get(field)}
             if t == "agents":
-                body["now"] = m.get("now")
+                body["now"] = msg.get("now")
             self._broadcast(body, lambda b: key in b.subs)
         elif t == "reply":
-            p = self.pending.pop(str(m.get("id")), None)
-            if p:
+            p = self.pending.get(str(msg.get("id")))
+            if p and p[3] == mid:
+                del self.pending[str(msg.get("id"))]
                 p[2].cancel()
-                p[0].send({"t": "reply", "rid": p[1], "ok": bool(m.get("ok")), "data": m.get("data"),
-                           "error": m.get("error")})
+                data = msg.get("data")
+                if p[4] == "spawn" and isinstance(data, dict) and data.get("key") is not None:
+                    data = {**data, "key": key_out(mid, data["key"]), "machine": mid}
+                p[0].send({"t": "reply", "rid": p[1], "ok": bool(msg.get("ok")), "data": data,
+                           "error": msg.get("error")})
 
-    def _fail_pending(self, error: str) -> None:
-        for fid, (b, rid, timer) in list(self.pending.items()):
+    def _fail_pending(self, mid: str, error: str) -> None:
+        for fid, (b, rid, timer, pmid, _op) in list(self.pending.items()):
+            if pmid != mid:
+                continue
             timer.cancel()
             b.send({"t": "reply", "rid": rid, "ok": False, "transient": True, "error": error})
-        self.pending.clear()
+            del self.pending[fid]
 
     # ---------- lifecycle ----------
     async def start(self, host: str, port: int):

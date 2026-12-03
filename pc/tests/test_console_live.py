@@ -102,14 +102,16 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         (pages / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         self.relay_cfg = config.ConsoleRelayConfig(
             listen="127.0.0.1:0", base_path="/console/", password_hash=PASSWORD_HASH,
-            agent_token_sha256=auth.sha256_hex(TOKEN), pages_dir=str(self.root / "pages"))
+            agent_token_sha256=auth.sha256_hex(TOKEN), pages_dir=str(self.root / "pages"),
+            legacy_machine_id="legacy")
         self.relay = Relay(self.relay_cfg, self.root / "state")
         await self.relay.start("127.0.0.1", 0)
         self.addAsyncCleanup(self.relay.close)
         self.port = self.relay.bound_port()
         self.base = f"http://127.0.0.1:{self.port}/console/"
         agent_cfg = config.ConsoleAgentConfig(relay_url=self.base, claude_dirs=[str(self.root / "claude-*")],
-                                              hold_s=0.3, display_name="  Test   box ")
+                                              hold_s=0.3, display_name="  Test   box ",
+                                              machine_id="test-box")
         self.tmux = StubTmux()
         self.claude_dir = claude
         self.agent = Agent(agent_cfg, TOKEN, str(self.root / "uploads"), tmux=self.tmux,
@@ -235,7 +237,8 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 2, timeout=20)
         self.assertTrue(r["ok"], r)
         key = r["data"]["key"]
-        meta = self.agent.sessions[key]
+        self.assertTrue(key.startswith("test-box:"), key)      # the relay prefixes the computer's id
+        meta = self.agent.sessions[key.split(":", 1)[1]]
         self.assertEqual(meta["cwd"], os.path.realpath(self.cwd))
         os.kill(meta["pid"], 9)
         self.assertEqual(os.listdir(self.root / "runtime"), [])
@@ -254,12 +257,14 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sessions_history_send_and_recall(self):
         ws = await self.browser(await self.login())
-        key = str(self.child.pid)
+        key = f"test-box:{self.child.pid}"
         m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and m.get("name"))
         self.assertEqual((m["online"], m["name"]), (True, "Test box"))
+        self.assertEqual([(x["id"], x["name"]) for x in m["machines"]], [("test-box", "Test box")])
         m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and m["list"])
         s = m["list"][0]
         self.assertEqual((s["key"], s["cwd"], s["account"], s["via"]), (key, self.cwd, "claude-test", "tmux"))
+        self.assertEqual((s["machine"], s["host"]), ("test-box", "Test box"))
         self.assertEqual(s["lastPrompt"], "hello from the terminal")
         self.assertIn("no terminal", s["exitWhy"])
         await ws.send(json.dumps({"t": "sub", "keys": [key]}))
@@ -307,13 +312,80 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.6)
         self.assertEqual(len(self.tmux.sent), 1)
         # A send for an unknown session fails plainly.
-        await ws.send(json.dumps({"t": "req", "op": "send", "rid": 5, "key": "999999", "cid": "c-3", "text": "x"}))
+        await ws.send(json.dumps({"t": "req", "op": "send", "rid": 5, "key": "test-box:999999", "cid": "c-3", "text": "x"}))
         r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 5)
         self.assertFalse(r["ok"])
         self.assertIn("no longer running", r["error"])
         # The session process ends: it leaves the list.
         self.child.kill()
         await self.next_msg(ws, lambda m: m.get("t") == "sessions" and not m["list"])
+
+    async def fake_agent(self, hello: dict | None, sessions: list):
+        """Another computer: a bare WebSocket speaking the agent protocol (no hello, like the oldest agents)."""
+        ws = await connect(f"ws://127.0.0.1:{self.port}/console/agent",
+                           additional_headers={"Authorization": f"Bearer {TOKEN}"})
+        self.addAsyncCleanup(ws.close)
+        if hello is not None:
+            await ws.send(json.dumps({"t": "hello", **hello}))
+        await ws.send(json.dumps({"t": "sessions", "list": sessions}))
+        return ws
+
+    async def test_several_computers(self):
+        ws = await self.browser(await self.login())
+        mine = f"test-box:{self.child.pid}"
+        await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == mine for s in m["list"]))
+        other = await self.fake_agent({"name": "Other PC", "machine": "other-pc"},
+                                      [{"key": "42", "pid": 42, "cwd": "/w", "via": "tmux"}])
+        m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and len(m.get("machines", [])) == 2)
+        self.assertEqual(m["name"], "Other PC · Test box")
+        self.assertEqual([x["id"] for x in m["machines"]], ["other-pc", "test-box"])
+        m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and len(m["list"]) == 2)
+        self.assertEqual({s["key"]: s["host"] for s in m["list"]}, {mine: "Test box", "other-pc:42": "Other PC"})
+        # Each computer is told only its own subscribed keys, without the prefix.
+        sub = json.loads(await asyncio.wait_for(other.recv(), 5))
+        self.assertEqual(sub, {"t": "subs", "keys": []})          # pushed when it connected
+        await ws.send(json.dumps({"t": "sub", "keys": [mine, "other-pc:42"]}))
+        sub = json.loads(await asyncio.wait_for(other.recv(), 5))
+        self.assertEqual(sub, {"t": "subs", "keys": ["42"]})
+        # Requests go to the computer named in the key; replies and pushes come back prefixed.
+        await ws.send(json.dumps({"t": "req", "op": "history", "rid": 7, "key": "other-pc:42", "before": None}))
+        req = json.loads(await asyncio.wait_for(other.recv(), 5))
+        self.assertEqual((req["op"], req["key"]), ("history", "42"))
+        await other.send(json.dumps({"t": "events", "key": "42", "events": [{"k": "text", "text": "hi"}]}))
+        m = await self.next_msg(ws, lambda m: m.get("t") == "events")
+        self.assertEqual(m["key"], "other-pc:42")
+        await other.send(json.dumps({"t": "reply", "id": req["id"], "ok": True, "data": {"events": []}}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 7)
+        self.assertTrue(r["ok"])
+        # dirs/spawn name the computer; without it the relay cannot choose between two.
+        await ws.send(json.dumps({"t": "req", "op": "dirs", "rid": 8}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 8)
+        self.assertEqual((r["ok"], r.get("transient")), (False, None))
+        await ws.send(json.dumps({"t": "req", "op": "spawn", "rid": 9, "machine": "other-pc", "account": "a",
+                                  "cwd": "/w"}))
+        req = json.loads(await asyncio.wait_for(other.recv(), 5))
+        self.assertEqual(req["op"], "spawn")
+        await other.send(json.dumps({"t": "reply", "id": req["id"], "ok": True, "data": {"key": "43"}}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 9)
+        self.assertEqual(r["data"]["key"], "other-pc:43")
+        # That computer goes offline: it and its sessions disappear; sending to it is a transient error.
+        await other.close()
+        m = await self.next_msg(ws, lambda m: m.get("t") == "agent" and len(m["machines"]) == 1)
+        self.assertEqual(m["machines"][0]["id"], "test-box")
+        await self.next_msg(ws, lambda m: m.get("t") == "sessions" and [s["key"] for s in m["list"]] == [mine])
+        await ws.send(json.dumps({"t": "req", "op": "send", "rid": 10, "key": "other-pc:42", "cid": "c", "text": "x"}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 10)
+        self.assertEqual((r["ok"], r["transient"]), (False, True))
+        self.assertIn("Other PC is offline", r["error"])
+        # Agents that send no machine id (an older hello, or no hello at all) get legacy_machine_id.
+        old = await self.fake_agent({"name": "Old PC"}, [{"key": "7", "pid": 7}])
+        m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == "legacy:7" for s in m["list"]))
+        self.assertEqual(next(s for s in m["list"] if s["key"] == "legacy:7")["host"], "Old PC")
+        await old.close()
+        await self.next_msg(ws, lambda m: m.get("t") == "agent" and len(m["machines"]) == 1)
+        await self.fake_agent(None, [{"key": "8", "pid": 8}])
+        m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == "legacy:8" for s in m["list"]))
+        self.assertEqual(next(s for s in m["list"] if s["key"] == "legacy:8")["host"], "legacy")
 
     async def test_agent_offline_reply_is_transient(self):
         self.agent_task.cancel()

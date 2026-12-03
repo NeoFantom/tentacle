@@ -50,11 +50,22 @@ class ConsoleConfigTests(unittest.TestCase):
             {"agent": {"background_tmux_socket": "a/b"}},
             {"agent": {"hold_s": -1}},
             {"agent": {"claude_dirs": "~/.claude"}},
+            {"agent": {"machine_id": "Office PC"}},
+            {"agent": {"machine_id": "-pc"}},
+            {"relay": {"legacy_machine_id": ""}},
             {"other": {}},
         ]
         for console in bad:
             with self.subTest(console=console), self.assertRaises(config.ConfigError):
                 config.from_dict({"console": console})
+
+    def test_machine_ids(self):
+        self.assertEqual(config.from_dict({}).console.relay.legacy_machine_id, "computer")
+        cfg = config.from_dict({"console": {"agent": {"machine_id": "office-pc"}}})
+        self.assertEqual(cfg.console.agent.machine_id, "office-pc")
+        for name, mid in [("Laptop", "laptop"), ("Office-desk PC", "office-desk-pc"), ("…", "computer")]:
+            self.assertEqual(config.machine_id_from(name), mid)
+            self.assertRegex(mid, config.MACHINE_ID_RE)
 
     def test_agent_token_sources_and_masking(self):
         with tempfile.TemporaryDirectory() as d:

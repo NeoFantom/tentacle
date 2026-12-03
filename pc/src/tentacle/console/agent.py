@@ -26,6 +26,7 @@ import websockets
 from websockets.asyncio.client import connect
 
 from .. import __version__
+from ..config import machine_id_from
 from . import procs, uploads, windows
 from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, Inotify
 from .outbox import Outbox, norm
@@ -646,6 +647,9 @@ class Agent:
     def display_name(self) -> str:
         return (self.cfg.display_name or socket.gethostname() or "computer").strip()[:80]
 
+    def machine_id(self) -> str:
+        return self.cfg.machine_id or machine_id_from(socket.gethostname() or "")
+
     # ---------- main loop ----------
     async def _writer(self, ws, q: asyncio.Queue) -> None:
         try:
@@ -669,7 +673,8 @@ class Agent:
                     backoff = 1
                     self.out = asyncio.Queue()
                     writer = asyncio.ensure_future(self._writer(ws, self.out))
-                    self.post({"t": "hello", "name": self.display_name(), "version": __version__})
+                    self.post({"t": "hello", "name": self.display_name(), "machine": self.machine_id(),
+                               "version": __version__})
                     self.flush_list()
                     async for raw in ws:
                         try:

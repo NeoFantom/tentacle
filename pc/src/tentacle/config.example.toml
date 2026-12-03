@@ -24,6 +24,14 @@ timeout_s = 20
 find_timeout_s = 120           # longer timeout for storage walks
 use_system_proxy = false       # LAN, loopback and tailnet addresses never use a proxy
 
+# More phones: one [phones.NAME] table each, with the same settings as [phone].
+# `tentacle --phone NAME pair '<link>'` writes it; `--phone NAME` (or
+# $TENTACLE_PHONE) selects it for a command; `tentacle phones` lists them.
+# A named phone keeps its downloads and caches in <data_dir>/phones/NAME/.
+# [phones.tablet]
+# url = "http://192.168.1.21:8765"
+# token = ""
+
 [storage]
 data_dir = "~/.local/share/tentacle"   # downloaded recordings and cached transcripts
 
@@ -110,10 +118,12 @@ state_dir = ""                 # login cookies; empty = <data_dir>/console-relay
 pages_dir = ""                 # optional: static pages for logged-in users at <base_path>pages/<name>/
 login_days = 90
 max_upload_mb = 30             # attachments per message
+legacy_machine_id = "computer" # computer id for agents that send none (older versions); see "Several computers"
 
 [console.agent]
 relay_url = ""                 # the console's web address, e.g. "https://example.com/console/"
 display_name = ""              # how this computer is named in the console; empty = host name
+machine_id = ""                # stable, unique id per computer (a-z, 0-9, -); empty = host name in lower case
 token = ""                     # the agent token from `tentacle console token`, or use one of:
 token_file = ""
 token_env = ""

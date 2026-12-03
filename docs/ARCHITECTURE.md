@@ -387,13 +387,14 @@ Lookup: `--config PATH` > `$TENTACLE_CONFIG` >
 | Section | Settings |
 |---|---|
 | `[phone]` | URL, ordered candidate `urls`, token settings, `timeout_s = 20`, `find_timeout_s = 120`, `use_system_proxy`. |
+| `[phones.NAME]` | Further phones, same settings as `[phone]`. NAME is 1–40 letters, digits, `-` or `_` (not `default`, which means `[phone]`). The global `--phone NAME` (default `$TENTACLE_PHONE`, else `[phone]`) makes that phone the one every command uses; its downloads and caches go to `<data_dir>/phones/NAME/` instead of `<data_dir>/`. `tentacle --phone NAME pair '<link>'` pairs it; `tentacle phones` lists all of them. |
 | `[storage]` | `data_dir`, default `~/.local/share/tentacle`. |
 | `[[sources]]` | Unique name, phone path, extensions, optional filename regex and timestamp format, `min_age_s`. |
 | `[calls]` | `timezone`, an optional IANA zone override for recording filenames. |
 | `[asr]` | Backend, language, model, diarisation, device, compute type, initial prompt, hotwords and command template. |
 | `[requests]` | Implementer command, repository, base and push/PR routing; optional personal fork/release and maintainer review command; tests, release, timeout and protected paths. |
-| `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `pages_dir`, `login_days`, `max_upload_mb`. See [CONSOLE.md](CONSOLE.md). |
-| `[console.agent]` | `relay_url`, `display_name`, token settings, `use_system_proxy`, `claude_dirs`, `claude_dir_labels`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `window_command` (template with `{cwd}`/`{script}`/`{command}`), `upload_dir`, `hold_s`. |
+| `[console.relay]` | `listen`, `base_path`, `password_hash` (scrypt), `agent_token_sha256`, `state_dir`, `pages_dir`, `login_days`, `max_upload_mb`, `legacy_machine_id` (default `computer`). See [CONSOLE.md](CONSOLE.md). |
+| `[console.agent]` | `relay_url`, `display_name`, `machine_id` (empty = from the host name), token settings, `use_system_proxy`, `claude_dirs`, `claude_dir_labels`, `launch_shell`, `[[console.agent.launch]]` (`name`, `command`), `dir_roots`, `background_tmux_socket`, `max_background`, `window_command` (template with `{cwd}`/`{script}`/`{command}`), `upload_dir`, `hold_s`. |
 | `[notify]` | `question_command` (command string, shell-style split into argv without a shell; no default), `question_timeout_s = 300` (positive seconds). Used only for requested question generation. |
 
 Modules receive `Config`; credentials and machine-specific settings stay out of
@@ -593,7 +594,7 @@ update an app request status, ask the phone to display an alert, or replace its
 private question bank (see
 [REQUESTS.md](REQUESTS.md) and [NOTIFY.md](NOTIFY.md)). Plain HTTP requires a trusted
 network or encrypted transport. The optional console relay grants whoever knows its password read access to
-every live Claude Code session on the agent's computer and the ability to type
+every live Claude Code session on every computer whose agent connects to it, and the ability to type
 into them; see [CONSOLE.md](CONSOLE.md). Recordings and transcripts remain local; do not
 upload phone content elsewhere without asking. Models may download on first
 use. Recording consent requirements remain the owner's responsibility.

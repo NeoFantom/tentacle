@@ -27,7 +27,8 @@ computer with Claude Code                 relay (any host the phone can reach)  
   connects out to the relay. Linux only (it uses `/proc` and inotify); WSL 2
   counts as Linux.
 - The **relay** serves the web page, checks the password and forwards messages
-  between logged-in pages and the one agent. It keeps the session list and
+  between logged-in pages and the agents, one per computer (see
+  [Several computers](#several-computers)). It keeps the session list and
   in-flight messages in memory only. On disk it stores the sha256 of each login
   cookie and its expiry (`<state_dir>/logins.json`); the config holds a scrypt
   hash of the password and the sha256 of the agent token.
@@ -90,6 +91,7 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    [console.agent]
    relay_url = "https://example.com/console/"   # the same address the phone opens
    display_name = ""                            # name shown in the console; empty = host name
+   machine_id = ""                              # stable id (a-z, 0-9, -); empty = from the host name
    token = "…"                                  # or token_file / token_env
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
    claude_dir_labels = { "~/.claude" = "main" } # optional names in the session list
@@ -136,6 +138,27 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    the relay on a public HTTPS address or on the LAN; to use a tailnet address
    such as `http://100.64.0.1:9876/`, run the Tailscale app (a VPN) on the
    phone.
+
+## Several computers
+
+Any number of computers can connect an agent to the same relay, all with the
+same agent token. The page merges their sessions into one list; with more than
+one computer connected the list is grouped under each computer's name, the
+session header starts with it, the app bar says "2 computers" and **New
+session** first asks which computer. A computer that is off, asleep or not
+running its agent simply is not listed; nothing else changes.
+
+Each computer is identified by its `machine_id` (`[console.agent]`; empty =
+the host name in lower case, e.g. `laptop`), shown by its `display_name`.
+Session keys and page addresses carry the id (`#s/laptop:12345`), so give
+every computer a different one: when two agents use the same id, the newer
+connection replaces the older one and they keep taking turns.
+
+Agents older than this (and the private tool the console was ported from) send
+no id. The relay gives each of them `legacy_machine_id` (`[console.relay]`,
+default `computer`); set it to the id that computer would use, so its sessions
+keep their addresses after it updates. Only one such agent can be connected at
+a time.
 
 ## Two machines, one phone
 
@@ -360,12 +383,22 @@ JSON text frames over WebSocket. Page → relay: `sub` (keys of sessions being
 viewed), `ping`, and `req` with `op` ∈ `history`, `detail`, `send`, `recall`,
 `flush`, `retry`, `dismiss`, `force`, `dirs`, `spawn` (`mode` = `background` or
 `window`), `kill`. The relay assigns an id,
-forwards to the agent, and routes the agent's `reply` back (or a `transient`
-error when the agent is offline or does not answer). Agent → relay:
-`hello` (`name`, the computer's display name; relayed in the page's `agent`
-status), `sessions` (the full list, broadcast), `events`, `pending`, `agents`
-(sub-agent list with the computer's `now`) and `usage` (the usage bars; also in
-the first `history` reply), the last four only to pages viewing that session.
+forwards to the agent of the computer named by the session key, and routes the
+agent's `reply` back (or a `transient` error when that computer is offline or
+does not answer). Agent → relay: `hello` (`name`, the computer's display name;
+`machine`, its id), `sessions` (the full list, broadcast), `events`, `pending`,
+`agents` (sub-agent list with the computer's `now`) and `usage` (the usage
+bars; also in the first `history` reply), the last four only to pages viewing
+that session.
+
+Agents know only their own keys (the process id). The relay prefixes every key
+it passes to pages with `<machine id>:` (sessions, pushes, the `key` of a
+`spawn` reply), adds `machine` and `host` (display name) to each session, and
+strips the prefix again on the way to the agent; each agent's `subs` lists only
+its own keys. `dirs` and `spawn` take `machine` (optional while one computer is
+connected). The page's `agent` status carries `machines`
+(`[{id, name, since}]`, connected computers only) besides `online`, `since`
+and `name` (the names joined with " · ").
 `force` (with `cid`) replies `{"how": "send-now" | "interrupt" | "idle"}`. HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
 `X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an
@@ -376,7 +409,8 @@ was ported from, so the agent also works with a relay of that tool.
 ## Security and limits
 
 - Anyone with the password can read every live session's history and type into
-  sessions as you. Use a long password, HTTPS, and keep the relay's port closed
+  sessions as you, on every connected computer. Anyone with the agent token can
+  connect a computer and show sessions on the page. Use a long password, HTTPS, and keep the relay's port closed
   to the public unless it is behind HTTPS.
 - Logins are limited to 5 failures per address per 10 minutes and 30 overall
   per hour. Log out on the page, or delete `logins.json` and restart the relay
@@ -393,7 +427,8 @@ was ported from, so the agent also works with a relay of that tool.
 
 ## Troubleshooting
 
-- Page shows "agent offline": the computer is off or asleep, or the agent is not
+- A computer is missing from the list, or the page shows "agent offline": the
+  computer is off or asleep, or the agent is not
   running (`journalctl --user -u tentacle-console-agent`). An HTTP 403 in the
   agent log means the token does not match `agent_token_sha256`.
 - A session is missing: check that its config dir is in `claude_dirs` and that

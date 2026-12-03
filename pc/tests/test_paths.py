@@ -354,6 +354,31 @@ class FakePhonePathTests(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(config.load(self.cfg).phone.urls, [])
 
+    def test_several_phones_by_name(self):
+        self.write_config([self.first.url])
+        # A second phone is paired under a name; the default [phone] is untouched.
+        code, out, err = self.run_cli("--phone", "tablet", "pair", self.second.url, "--token", "t", "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["base_url"], self.second.url)
+        loaded = config.load(self.cfg)
+        self.assertEqual((loaded.phone.url, loaded.phones["tablet"].url), (self.first.url, self.second.url))
+        code, out, err = self.run_cli("phones", "--json")
+        self.assertEqual([(r["name"], r["default"], r["urls"]) for r in json.loads(out)],
+                         [("default", True, [self.first.url]), ("tablet", False, [self.second.url])])
+        code, out, err = self.run_cli("--phone", "tablet", "ping", "--json")
+        self.assertEqual((code, json.loads(out)["base_url"]), (0, self.second.url))
+        with mock.patch.dict("os.environ", {"TENTACLE_PHONE": "tablet"}):
+            code, out, err = self.run_cli("ping", "--json")
+        self.assertEqual((code, json.loads(out)["base_url"]), (0, self.second.url))
+        code, out, err = self.run_cli("ping", "--json")
+        self.assertEqual((code, json.loads(out)["base_url"]), (0, self.first.url))
+        # Each named phone keeps its own data directory (path cache, downloads, transcripts).
+        config.select_phone(loaded, "tablet")
+        self.assertEqual(loaded.data_dir, self.dir / "data" / "phones" / "tablet")
+        code, out, err = self.run_cli("--phone", "nope", "ping")
+        self.assertEqual(code, 2)
+        self.assertIn("no phone named 'nope'", err)
+
     def test_ping_prints_each_candidate_and_the_chosen_one(self):
         dead = _dead_url()
         self.write_config([dead, self.first.url, self.second.url])

@@ -1,6 +1,15 @@
 {
   "notes": [
     {
+      "version": "unreleased",
+      "en": [
+        "The console can show the sessions of several computers at once, grouped under each computer's name."
+      ],
+      "zh": [
+        "控制台可以同时显示多台电脑的会话，并按电脑名称分组。"
+      ]
+    },
+    {
       "version": "0.15.3",
       "en": [
         "Notifications now match the app icon and flip ball, with a broader amoeba head tapering into a spirit-like tail."

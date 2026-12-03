@@ -190,7 +190,11 @@
       "firstMessagePlaceholder": "Send when the session starts",
       "exitSessionQuestion": "Exit this session?",
       "expandIcon": "⤢",
-      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}"
+      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}",
+      "computer": "Computer",
+      "computers": "{n} computers",
+      "computerOfflineQueue": "{name} is offline: new messages stay here and are sent after it reconnects",
+      "computerExitOffline": "{name} is offline. Reconnect before exiting the session."
     },
     "zh": {
       "justNow": "刚刚",
@@ -380,7 +384,11 @@
       "firstMessagePlaceholder": "会话启动后立即发送",
       "exitSessionQuestion": "退出这个会话？",
       "expandIcon": "⤢",
-      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}"
+      "sessionMeta": "{background}{account} · {cwd} · {status} · pid {pid}",
+      "computer": "电脑",
+      "computers": "{n} 台电脑",
+      "computerOfflineQueue": "{name} 暂时不在线：现在发的消息先留在本页，连上后自动发出",
+      "computerExitOffline": "{name} 暂时不在线，连上后才能退出会话。"
     }
   };
   const language = (navigator.languages || [navigator.language || ""]).some((lang) => /^zh/i.test(lang)) ? "zh" : "en";
@@ -473,6 +481,8 @@
   // ---------- State ----------
   const S = {
     ws: null, rid: 0, waits: new Map(), agentOnline: false,
+    machines: [],         // connected computers {id, name, since}; session keys are "<machine id>:<key>"
+    hostNames: new Map(), // machine id -> last known name, kept while that computer is offline
     sessions: [], cur: null, sessionVia: new Map(),
     ev: new Map(),        // Current session: seq -> event.
     minSeq: null, more: false, loading: false,
@@ -543,7 +553,7 @@
     if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "sub", keys: S.cur ? [S.cur] : [] }));
   }
   function onMessage(m) {
-    if (m.t === "agent") { setAgent(m.online); setComputer(m.name); }
+    if (m.t === "agent") { setMachines(m); setAgent(m.online); setComputer(m.name); renderSessions(); }
     else if (m.t === "sessions") {
       S.sessions = m.list || [];
       for (const session of S.sessions) S.sessionVia.set(session.key, session.via);
@@ -561,11 +571,21 @@
       m.ok ? w.resolve(m.data) : w.reject(Object.assign(new Error(m.error || t("failed")), { transient: !!m.transient }));
     }
   }
+  // Several computers can share one relay; `machines` lists the connected ones (offline ones are simply absent).
+  function setMachines(m) {
+    const before = new Set(S.machines.map((x) => x.id));
+    S.machines = Array.isArray(m.machines) ? m.machines : [];
+    for (const x of S.machines) S.hostNames.set(x.id, x.name || x.id);
+    // Retry local messages when a computer comes (back) online.
+    if (S.machines.some((x) => !before.has(x.id))) setTimeout(flushLocal, 0);
+  }
+  const machineOf = (key) => { const k = String(key || ""), i = k.indexOf(":"); return i < 0 ? "" : k.slice(0, i); };
+  const machineOnline = (id) => S.machines.some((x) => x.id === id);
+  const machineName = (id) => S.hostNames.get(id) || "";
+  const multiMachine = () => S.machines.length > 1;
   function setAgent(on) {
     setTimeout(renderAppBar, 0);
-    const was = S.agentOnline;
     S.agentOnline = on;
-    if (on && !was) flushLocal();   // Retry local messages when the agent comes online.
     $("#agent-dot").classList.toggle("on", on);
     $("#agent-dot").title = on ? t("agentOnline") : t("agentOffline");
     $("#agent-banner").hidden = on;
@@ -591,12 +611,23 @@
     renderAppBar();
     const ul = $("#sessions");
     const list = [...S.sessions].sort((a, b) => lastActive(b) - lastActive(a));
-    ul.innerHTML = list.map((s) => `
+    // With several computers connected, sessions are grouped under their computer's name.
+    if (multiMachine()) {
+      ul.innerHTML = S.machines.map((mc) => {
+        const mine = list.filter((s) => machineOf(s.key) === mc.id);
+        return `<li class="host"><span class="host-name">${esc(mc.name || mc.id)}</span><span class="host-n">${mine.length}</span></li>` + mine.map(sessItem).join("");
+      }).join("");
+      return;
+    }
+    ul.innerHTML = list.map(sessItem).join("") || `<li class="note" style="padding:16px">${S.agentOnline ? t("noSessions") : t("waitAgent")}</li>`;
+  }
+  function sessItem(s) {
+    return `
       <li class="sess${s.key === S.cur ? " active" : ""}" data-key="${esc(s.key)}">
         <div class="sess-top"><span class="dot ${esc(s.status)}"></span><span class="sess-name">${esc(sessTitle(s))}</span>${s.bg ? `<span class="badge bg" title="${t("backgroundHint")}">${t("background")}</span>` : ""}<span class="badge">${esc(s.account)}</span></div>
         <div class="sess-sub">${esc(shortCwd(s.cwd))} · ${esc(s.name || "")} · ${ago(lastActive(s))}</div>
         ${s.lastPrompt ? `<div class="sess-last">${esc(s.lastPrompt)}</div>` : ""}
-      </li>`).join("") || `<li class="note" style="padding:16px">${S.agentOnline ? t("noSessions") : t("waitAgent")}</li>`;
+      </li>`;
   }
   $("#sessions").addEventListener("click", (e) => {
     const li = e.target.closest(".sess");
@@ -606,23 +637,24 @@
   // Retain confirmed tmux support during agent outages so local queuing still works.
   function canSend(key = S.cur) {
     const session = S.sessions.find((s) => s.key === key);
-    return session ? session.via === "tmux" : !S.agentOnline && S.sessionVia.get(key) === "tmux";
+    return session ? session.via === "tmux" : !machineOnline(machineOf(key)) && S.sessionVia.get(key) === "tmux";
   }
   function renderHead() {
     const s = curSess();
     if (!S.cur) return;
     // An offline agent clears the session list; remember the last confirmed sending capability.
-    const unknown = !s && !S.agentOnline;
+    const mid = machineOf(S.cur), unknown = !s && !machineOnline(mid);
     if (s) S.lastName = sessTitle(s);
     $("#conv-name").textContent = s ? sessTitle(s) : unknown ? (S.lastName || t("session")) : t("sessionEnded");
     // Explain blocked exits in a dialog and hide the action for ended sessions.
-    const ex = $("#exit-sess"), why = s ? s.exitWhy : unknown ? t("exitOffline") : null;
+    const host = machineName(mid);
+    const ex = $("#exit-sess"), why = s ? s.exitWhy : unknown ? (host ? t("computerExitOffline", { name: host }) : t("exitOffline")) : null;
     ex.hidden = !s && !unknown;
     ex.classList.toggle("off", !!why);
     ex.dataset.why = why || "";
     ex.title = why || t("exitHint");
-    $("#conv-meta").textContent = s ? t("sessionMeta", { background: s.bg ? t("background") + " · " : "", account: s.account, cwd: shortCwd(s.cwd), status: s.status === "busy" ? t("working") : t("idle"), pid: s.pid })
-      : unknown ? t("offlineQueue") : t("sessionStopped");
+    $("#conv-meta").textContent = s ? (multiMachine() ? host + " · " : "") + t("sessionMeta", { background: s.bg ? t("background") + " · " : "", account: s.account, cwd: shortCwd(s.cwd), status: s.status === "busy" ? t("working") : t("idle"), pid: s.pid })
+      : unknown ? (host ? t("computerOfflineQueue", { name: host }) : t("offlineQueue")) : t("sessionStopped");
     const via = $("#via"), writable = canSend();
     if (!writable || !via.classList.contains("err")) {
       if (!writable) via.classList.remove("err");
@@ -1268,12 +1300,27 @@
     const list = nsDirs.filter((d) => !q || tilde(d).toLowerCase().includes(q.replace(/^~\/?/, ""))).slice(0, 30);
     $("#ns-dirs").innerHTML = list.map((d) => `<button type="button" data-d="${esc(tilde(d))}" title="${esc(d)}">${esc(tilde(d))}</button>`).join("");
   }
+  // With several computers online, the dialog first asks which one; the choice is remembered.
+  function nsMachines() {
+    const online = S.machines, sel = $("#ns-host");
+    const last = sel.value || store.get("console.newMachine");
+    sel.innerHTML = online.map((x) => `<option value="${esc(x.id)}"${x.id === last ? " selected" : ""}>${esc(x.name || x.id)}</option>`).join("");
+    $("#ns-host-row").hidden = online.length < 2;
+  }
+  // Which computer to ask; nothing when none is online (the relay then answers "offline").
+  const nsHost = () => ($("#ns-host").options.length ? { machine: $("#ns-host").value } : {});
   $("#new-sess").addEventListener("click", async () => {
     $("#ns-err").textContent = "";
     $("#ns-go").disabled = false; $("#ns-go").textContent = t("start");
     dlg.showModal(); layerOpen("new-dlg", () => closeDlg(dlg));
+    nsMachines();
+    await nsLoad();
+  });
+  $("#ns-host").addEventListener("change", () => { store.set("console.newMachine", $("#ns-host").value); nsLoad(); });
+  async function nsLoad() {
+    $("#ns-err").textContent = "";
     try {
-      const d = await req("dirs", {});
+      const d = await req("dirs", nsHost());
       nsDirs = d.dirs || []; nsHome = d.home || "";
       const sel = $("#ns-account"), last = store.get("console.newAccount");
       sel.innerHTML = (d.accounts || []).map((a) => `<option${a === last ? " selected" : ""}>${esc(a)}</option>`).join("");
@@ -1284,7 +1331,7 @@
       if (!$("#ns-cwd").value) $("#ns-cwd").value = store.get("console.newCwd") || "";
       renderDirs();
     } catch (e) { $("#ns-err").textContent = t("dirsError", { error: e.message }); }
-  });
+  }
   const nsModeValue = () => (!$("#ns-mode").hidden && document.querySelector('input[name="ns-mode"]:checked')?.value) || "background";
   function nsNote() { $("#ns-note").textContent = t(nsModeValue() === "window" ? "newWindowNote" : "newSessionNote"); }
   $("#ns-mode").addEventListener("change", nsNote);
@@ -1303,7 +1350,7 @@
     $("#ns-err").textContent = "";
     try {
       const mode = nsModeValue();
-      const d = await req("spawn", { account, cwd, text, mode });
+      const d = await req("spawn", { account, cwd, text, mode, ...nsHost() });
       store.set("console.newAccount", account); store.set("console.newCwd", cwd); store.set("console.newMode", mode);
       $("#ns-text").value = "";
       closeDlg(dlg);
@@ -1390,7 +1437,7 @@
     if (typeof name !== "string" || !name.trim()) return;
     S.computer = name.trim();
     $("#computer-name").textContent = S.computer;
-    $("#ab-name").textContent = S.computer;
+    $("#ab-name").textContent = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;
     document.title = `${S.computer} · ${t("pageTitle")}`;
   }
 
@@ -1583,6 +1630,7 @@
     location.reload();
   });
 
+  const KEY_HASH = /^#s\/([a-z0-9-]+:\d+)/;   // "#s/<machine id>:<pid>"
   let started = false;
   function start() {
     if (started) return;
@@ -1590,13 +1638,14 @@
     setupMarked();
     connect();
     renderPhone();
-    const m = location.hash.match(/^#s\/(\d+)/);
-    const key = m ? m[1] : (!narrow() ? store.get("console.cur") : null);
+    const m = location.hash.match(KEY_HASH);
+    const saved = !narrow() ? store.get("console.cur") : null;   // keys saved before multi-computer support have no ":"
+    const key = m ? m[1] : (saved && saved.includes(":") ? saved : null);
     if (key) select(key, !!m);   // Start with the drawer closed on phones.
     setInterval(renderSessions, 60000); // Refresh relative timestamps without making requests.
   }
   window.addEventListener("hashchange", () => {
-    const m = location.hash.match(/^#s\/(\d+)/);
+    const m = location.hash.match(KEY_HASH);
     if (m && m[1] !== S.cur) select(m[1], true);
   });
   window.addEventListener("DOMContentLoaded", () => { localize(); checkAuth(); });
