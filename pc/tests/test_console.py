@@ -516,6 +516,32 @@ class WebPageTests(unittest.TestCase):
         head = html[html.index('<header class="side-head">'):]
         self.assertIn('id="new-sess"', head[:head.index("</header>")])
 
+    def test_in_app_edge_swipe_opens_the_drawer(self):
+        """In the app the swipe that opens the drawer may start at the left edge (a browser keeps its edges)."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const fromOk = phone ? tx < 0.9 * w : tx > 0.1 * w && tx < 0.9 * w;", js)
+        self.assertIn("fromOk && !txScroll) drawer(true)", js)
+
+    def test_pull_to_refresh_in_app_only(self):
+        """Pull to refresh is set up only inside the app (a phone browser has its own), after `phone` exists."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(js.count("setupPull()"), 2)                    # defined once, called once
+        call = js.index("    setupPull();")
+        self.assertGreater(call, js.index("const phone ="))
+        self.assertIn('document.documentElement.classList.add("in-app");\n    setupPull();', js)
+        self.assertIn("location.reload()", js[js.index("function setupPull"):call])
+        css = (self.WEB / "app.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"(?m)^\.ptr \{")
+
+    def test_several_computers_header_says_how_many(self):
+        """With several computers the drawer header shows their count, not the joined names cut off by an ellipsis."""
+        js = (self.WEB / "app.js").read_text(encoding="utf-8")
+        body = js[js.index("function setComputer"):js.index("// ---------- This phone")]
+        self.assertIn('const label = multiMachine() ? t("computers", { n: S.machines.length }) : S.computer;', body)
+        self.assertIn('$("#computer-name").textContent = label;', body)
+        css = (self.WEB / "app.css").read_text(encoding="utf-8")
+        self.assertIn(".sessions .host { position: sticky;", css)
+
     def test_strings_have_both_languages(self):
         """The mode labels exist in English and Chinese."""
         js = (self.WEB / "app.js").read_text(encoding="utf-8")
