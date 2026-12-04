@@ -1,7 +1,7 @@
-"""`tentacle console …`: the optional Claude Code console (docs/CONSOLE.md).
+"""`tentacle console …`: the optional AI Console (docs/CONSOLE.md).
 
 relay     serve the web console and forward between browsers and the agent
-agent     connect this computer's Claude Code sessions to the relay
+agent     connect this computer's Codex and Claude Code sessions to the relay
 password  print a password hash for [console.relay] password_hash
 token     print a new agent token and its sha256 for the two config sections
 bg-hook   SessionStart hook that lists background sessions still running
@@ -20,12 +20,12 @@ EXTRA_HINT = "the console needs the optional dependency: pip install -e './pc[co
 
 
 def add_commands(sub) -> None:
-    p = sub.add_parser("console", help="optional web console for Claude Code sessions (see docs/CONSOLE.md)")
+    p = sub.add_parser("console", help="optional web console for Codex and Claude Code sessions (see docs/CONSOLE.md)")
     s = p.add_subparsers(dest="console_cmd", required=True)
     r = s.add_parser("relay", help="serve the web console (run where the phone can reach it)")
     r.add_argument("--listen", help="HOST:PORT, overriding console.relay.listen")
     r.set_defaults(func=_relay)
-    a = s.add_parser("agent", help="connect this computer's Claude Code sessions to the relay")
+    a = s.add_parser("agent", help="connect this computer's Codex and Claude Code sessions to the relay")
     a.set_defaults(func=_agent)
     pw = s.add_parser("password", help="print a hash of a new web password for console.relay.password_hash")
     pw.add_argument("--stdin", action="store_true", help="read the password from stdin instead of prompting")
