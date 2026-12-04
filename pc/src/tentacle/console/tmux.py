@@ -27,6 +27,7 @@ MAX_FIRST_MSG = 100_000          # passed as a command-line argument
 PROMPTS = (
     "Yes, I trust this folder",
     "Yes, allow external imports",
+    "Trust and continue",
 )
 _NAME_SAFE = re.compile(r"[^A-Za-z0-9_-]+")
 # Claude Code's own on-screen hints while it works (checked before pressing anything).
@@ -206,7 +207,7 @@ class Tmux:
         or, with `server`/`target`, any tmux pane."""
         for yes in PROMPTS:
             if yes in screen:
-                key = "Enter" if f"❯ {yes}" in screen else "Down"
+                key = "Enter" if f"❯ {yes}" in screen or f"› 1. {yes}" in screen else "Down"
                 self._run(self.cmd(server or self.bg_server, "send-keys", "-t", target or f"={session}:", key))
                 return True
         return False

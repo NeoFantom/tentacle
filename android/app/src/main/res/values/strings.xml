@@ -173,11 +173,11 @@
     <string name="tunnel_error_port_in_use">The remote port is busy. Choose another remote port, or stop the other tunnel.</string>
 
     <!-- Console -->
-    <string name="console_title">Console</string>
-    <string name="console_not_set_up">Console not set up</string>
-    <string name="console_setup_help">Enter the address of your console web page, such as https://example.com/console/. See the project documentation for setup.</string>
+    <string name="console_title">AI Console</string>
+    <string name="console_not_set_up">AI Console not set up</string>
+    <string name="console_setup_help">Enter the address of your AI Console web page, such as https://example.com/ai/. See the project documentation for setup.</string>
     <string name="console_url">Console address</string>
-    <string name="console_url_hint">https://example.com/console/</string>
+    <string name="console_url_hint">https://example.com/ai/</string>
     <string name="console_url_invalid">Enter a valid http:// or https:// address without a user name or password.</string>
     <string name="console_not_set">Not set</string>
     <string name="console_load_error">Could not open the console: %1$s</string>
@@ -370,7 +370,7 @@
     <string name="about_title">About Tentacle</string>
     <string name="about_intro">Tentacle is the phone app of Amoeba, a system that connects your phone and your computer in both directions.</string>
     <string name="about_two_ways">Two directions</string>
-    <string name="about_way_console">From this phone, operate your computer\'s AI: on the console face you see your Claude Code sessions, send to them, start new ones, and open a window on the computer.</string>
+    <string name="about_way_console">From this phone, operate your computer\'s AI: on the AI Console face you see your Codex and Claude Code sessions, send to them, start new ones, and open a window on the computer.</string>
     <string name="about_way_cli">Your computer\'s AI reaches this phone through the command line: it browses and fetches phone files, reads the notifications and SMS you share (such as verification codes), transcribes call recordings, and sends alerts to this phone.</string>
     <string name="about_links_title">Many links, the best one wins</string>
     <string name="about_links_to_phone">The computer reaches this phone over the LAN, USB (adb forward), the built-in Tailscale node (direct WireGuard, or a DERP relay when UDP is blocked; it works while a VPN or proxy app is on), the Tailscale app, or your own server through an SSH reverse tunnel.</string>
@@ -378,7 +378,7 @@
     <string name="about_links_to_computer">This phone reaches the computer\'s console through the console relay at the address you set.</string>
     <string name="about_links_promise">As long as both devices are online and one of the configured paths is available, they find each other.</string>
     <string name="about_features_title">What it can do</string>
-    <string name="about_f_console">Console: Claude Code sessions on your computer, live, with messages, attachments and new sessions</string>
+    <string name="about_f_console">AI Console: Codex and Claude Code sessions on your computer, live, with messages, attachments and new sessions</string>
     <string name="about_f_files">Let the computer browse and fetch files on this phone (read-only)</string>
     <string name="about_f_calls">Call recordings: the computer lists and pulls them and transcribes them locally</string>
     <string name="about_f_codes">Verification codes from SMS (and optionally app notifications), payment codes never</string>

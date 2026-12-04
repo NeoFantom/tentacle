@@ -173,11 +173,11 @@
     <string name="tunnel_error_port_in_use">远程端口被占用。请换一个远程端口，或停掉另一条隧道。</string>
 
     <!-- Console -->
-    <string name="console_title">控制台</string>
-    <string name="console_not_set_up">控制台尚未设置</string>
-    <string name="console_setup_help">请输入控制台网页地址，例如 https://example.com/console/。设置方法请参阅项目文档。</string>
+    <string name="console_title">AI 控制台</string>
+    <string name="console_not_set_up">AI 控制台尚未设置</string>
+    <string name="console_setup_help">请输入 AI 控制台网页地址，例如 https://example.com/ai/。设置方法请参阅项目文档。</string>
     <string name="console_url">控制台地址</string>
-    <string name="console_url_hint">https://example.com/console/</string>
+    <string name="console_url_hint">https://example.com/ai/</string>
     <string name="console_url_invalid">请输入有效的 http:// 或 https:// 地址，且不要包含用户名或密码。</string>
     <string name="console_not_set">未设置</string>
     <string name="console_load_error">无法打开控制台：%1$s</string>
@@ -370,7 +370,7 @@
     <string name="about_title">关于阿米巴触手</string>
     <string name="about_intro">阿米巴触手是阿米巴的手机端。阿米巴是一套把手机和电脑双向连起来的系统。</string>
     <string name="about_two_ways">两个方向</string>
-    <string name="about_way_console">在手机上操作电脑里的 AI：在控制台这一面查看 Claude Code 会话、给会话发消息、新建会话，还能在电脑上打开一个窗口。</string>
+    <string name="about_way_console">在手机上操作电脑里的 AI：在 AI 控制台这一面查看 Codex 和 Claude Code 会话、给会话发消息、新建会话，还能在电脑上打开一个窗口。</string>
     <string name="about_way_cli">电脑里的 AI 通过命令行够到这台手机：浏览和取回手机文件，读取你共享的通知和短信（例如验证码），转写通话录音，给这台手机发提醒。</string>
     <string name="about_links_title">多条链路，自动择优</string>
     <string name="about_links_to_phone">电脑可以经局域网、USB（adb forward）、内置的 Tailscale 节点（WireGuard 直连；UDP 被封时走 DERP 中继；开着 VPN 或代理应用也能用）、Tailscale 应用，或经你自己的服务器的 SSH 反向隧道连到这台手机。</string>
@@ -378,7 +378,7 @@
     <string name="about_links_to_computer">这台手机到电脑的控制台，走的是你设置的地址上的控制台中继。</string>
     <string name="about_links_promise">只要两台设备都在线、配置的路径里有一条可用，它们就能找到彼此。</string>
     <string name="about_features_title">能做什么</string>
-    <string name="about_f_console">控制台：实时查看电脑上的 Claude Code 会话，发消息、附件，新建会话</string>
+    <string name="about_f_console">AI 控制台：实时查看电脑上的 Codex 和 Claude Code 会话，发消息、附件，新建会话</string>
     <string name="about_f_files">让电脑浏览和取回这台手机上的文件（只读）</string>
     <string name="about_f_calls">通话录音：电脑列出、取回并在本地转写</string>
     <string name="about_f_codes">转发短信验证码（可选也读应用通知），支付类验证码绝不转发</string>

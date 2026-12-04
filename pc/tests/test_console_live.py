@@ -110,7 +110,7 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.relay.close)
         self.port = self.relay.bound_port()
         self.base = f"http://127.0.0.1:{self.port}/console/"
-        agent_cfg = config.ConsoleAgentConfig(relay_url=self.base, claude_dirs=[str(self.root / "claude-*")],
+        agent_cfg = config.ConsoleAgentConfig(relay_url=self.base, codex_dirs=[], claude_dirs=[str(self.root / "claude-*")],
                                               hold_s=0.3, display_name="  Test   box ",
                                               machine_id="test-box")
         self.tmux = StubTmux()
@@ -246,6 +246,34 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["cwd"], os.path.realpath(self.cwd))
         os.kill(meta["pid"], 9)
         self.assertEqual(os.listdir(self.root / "runtime"), [])
+
+    async def test_codex_mutations_reject_changed_thread(self):
+        from unittest.mock import patch
+        await asyncio.sleep(0)
+        meta = dict(self.agent.sessions[str(self.child.pid)])
+        meta["agent"] = "codex"
+        meta["exitWhy"] = None
+        item = self.agent.outbox.add("stale-thread", meta["key"], "message", [], [])
+        item["state"] = "sent"
+        with patch("tentacle.console.codex.discover", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "active Codex terminal changed"):
+                await self.agent.force(meta, item["cid"])
+            with self.assertRaisesRegex(RuntimeError, "active Codex terminal changed"):
+                await self.agent.exit_session(meta)
+        self.assertIsNone(self.child.poll())
+
+    async def test_resume_is_forwarded_to_agent(self):
+        seen = []
+        async def spawn(msg):
+            seen.append(msg)
+            return {"key": str(self.child.pid)}
+        self.agent.spawn = spawn
+        ws = await self.browser(await self.login())
+        await ws.send(json.dumps({"t": "req", "op": "spawn", "rid": 88, "account": "Codex",
+                                  "cwd": self.cwd, "resume": "thread-to-resume"}))
+        reply = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m.get("rid") == 88)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(seen[0]["resume"], "thread-to-resume")
 
     async def test_websocket_auth(self):
         with self.assertRaises(websockets.InvalidStatus):

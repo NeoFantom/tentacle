@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import signal
+from dataclasses import replace
 import socket
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -27,7 +28,7 @@ from websockets.asyncio.client import connect
 
 from .. import __version__
 from ..config import machine_id_from
-from . import device_name, procs, uploads, windows
+from . import codex, device_name, procs, uploads, windows
 from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, Inotify
 from .outbox import Outbox, norm
 from .subagents import SubagentScanner
@@ -47,7 +48,7 @@ RESCAN_SEC = 30
 SESSION_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE
 TRANSCRIPT_MASK = IN_MODIFY | IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO
 PUBLIC_KEYS = ("key", "pid", "sid", "cwd", "name", "status", "statusAt", "startedAt", "account", "kind",
-               "title", "lastPrompt", "lastTs", "via", "bg", "exitWhy")
+               "title", "lastPrompt", "lastTs", "via", "bg", "exitWhy", "agent")
 
 
 def agent_ws_url(url: str) -> str:
@@ -105,6 +106,7 @@ class Agent:
         self.outbox = Outbox(cfg.hold_s)
         self.via_cache: dict[tuple[int, str], str | None] = {}
         self.subagents = SubagentScanner()
+        self.codex_subagents = codex.CodexSubagents()
         self.agents_sent: dict[str, str] = {}   # key → last sub-agent list pushed
         self.usage = Usage(cfg.usage_path)
         self.usage_sent: dict[str, str] = {}    # key → last usage pushed
@@ -127,6 +129,41 @@ class Agent:
                 self.session_dirs.add(sd)
             for p in glob.glob(os.path.join(sd, "*.json")):
                 self.load_session_file(p)
+        self.scan_codex()
+
+    def scan_codex(self) -> None:
+        live = set()
+        for info in codex.discover(self.cfg.codex_dirs):
+            pid, sid = info["pid"], info["sid"]
+            key = f"{pid}-{sid}"
+            start = procs.proc_start(pid)
+            if start is None:
+                continue
+            live.add(key)
+            old = self.sessions.get(key)
+            meta = {**info, "key": key, "agent": "codex", "account": "Codex",
+                    "name": "Codex", "status": "idle", "statusAt": info.get("startedAt"),
+                    "kind": "interactive", "procStart": start, "entrypoint": "cli",
+                    "via": "tmux" if not info["ambiguous"] and self.tmux.pane(pid) else None,
+                    "bg": is_bg_pid(pid)}
+            meta["exitWhy"] = ("Several root threads share this terminal. Open the desired thread in its own tmux terminal with codex resume <ID>."
+                               if info["ambiguous"] else exit_block(meta))
+            self.sessions[key] = meta
+            tr = self.attach_transcript(meta)
+            self.on_transcript_change(meta["path"])
+            if tr is not None and old is not None and old.get("path") != meta.get("path"):
+                if key in self.subs:
+                    self.post({"t": "events", "key": key, "events": [lite(e) for e in tr.events]})
+                for e in tr.events:
+                    if e["k"] == "prompt":
+                        self.outbox.match_delivered(key, e["text"])
+                self.post_pending(key)
+            self.refresh_meta(meta, tr)
+            if old is None or any(old.get(k) != meta.get(k) for k in PUBLIC_KEYS):
+                self.mark_list_dirty()
+        for key, meta in list(self.sessions.items()):
+            if meta.get("agent") == "codex" and key not in live:
+                self.drop_session(key)
 
     def load_session_file(self, path: str) -> None:
         m = re.match(r"(\d+)\.json$", os.path.basename(path))
@@ -153,7 +190,7 @@ class Agent:
         if cache_key not in self.via_cache:
             self.via_cache[cache_key] = "tmux" if self.tmux.pane(pid) else None
         meta = {
-            "key": key, "pid": pid, "sid": info.get("sessionId"), "cwd": info.get("cwd"),
+            "key": key, "pid": pid, "sid": info.get("sessionId"), "agent": "claude", "cwd": info.get("cwd"),
             "name": info.get("name"), "status": info.get("status"),
             "statusAt": info.get("statusUpdatedAt"), "startedAt": info.get("startedAt"),
             "account": self.cfg.label_for(cfg_dir), "cfgDir": cfg_dir,
@@ -197,6 +234,8 @@ class Agent:
 
     # ---------- transcripts ----------
     def transcript_path(self, meta: dict) -> str | None:
+        if meta.get("agent") == "codex":
+            return meta.get("path")
         sid, cwd = meta.get("sid"), meta.get("cwd") or ""
         if not sid or not re.fullmatch(r"[A-Za-z0-9_-]+", str(sid)):
             return None
@@ -225,7 +264,7 @@ class Agent:
             self.transcript_dirs.add(d)
         tr = self.transcripts.get(p)
         if tr is None:
-            tr = self.transcripts[p] = Transcript(p)
+            tr = self.transcripts[p] = (codex.CodexTranscript(p) if meta.get("agent") == "codex" else Transcript(p))
             tr.read_new()
             tr.enqueued.clear()
         return tr
@@ -245,6 +284,9 @@ class Agent:
     def refresh_meta(meta: dict, tr: Transcript | None) -> None:
         if tr is None:
             return
+        if isinstance(tr, codex.CodexTranscript):
+            meta["status"] = tr.status
+            meta["statusAt"] = tr.status_at or meta.get("startedAt")
         meta["title"] = tr.title
         meta["lastPrompt"] = tr.last_prompt()
         meta["lastTs"] = tr.events[-1]["ts"] if tr.events else None
@@ -256,15 +298,20 @@ class Agent:
         new = tr.read_new()
         enq, tr.enqueued = tr.enqueued, []
         if not new and not enq:
+            if isinstance(tr, codex.CodexTranscript):
+                for meta in self.sessions.values():
+                    if meta.get("path") == path and meta.get("status") != tr.status:
+                        self.refresh_meta(meta, tr)
+                        self.mark_list_dirty()
             return
         for meta in list(self.sessions.values()):
             if meta.get("path") != path:
                 continue
             key = meta["key"]
             if new:
-                before = (meta.get("title"), meta.get("lastPrompt"))
+                before = (meta.get("title"), meta.get("lastPrompt"), meta.get("status"))
                 self.refresh_meta(meta, tr)
-                if before != (meta.get("title"), meta.get("lastPrompt")):
+                if before != (meta.get("title"), meta.get("lastPrompt"), meta.get("status")):
                     self.mark_list_dirty()
                 if key in self.subs:
                     self.post({"t": "events", "key": key, "events": [lite(e) for e in new]})
@@ -285,6 +332,8 @@ class Agent:
 
     # ---------- sub-agents ----------
     def subagent_list(self, meta: dict) -> list[dict]:
+        if meta.get("agent") == "codex":
+            return self.codex_subagents.scan(meta["pid"], meta["sid"])
         p = meta.get("path")
         if not p or not meta.get("sid"):
             return []
@@ -326,6 +375,9 @@ class Agent:
 
     def usage_of(self, meta: dict) -> dict | None:
         """Usage bars for the session's account (see usage.py); None when not configured."""
+        if meta.get("agent") == "codex":
+            tr = self.transcripts.get(meta.get("path"))
+            return tr.usage() if isinstance(tr, codex.CodexTranscript) else None
         return self.usage.for_session(meta.get("sid"), meta["cfgDir"]) if self.cfg.usage_dir else None
 
     # ---------- relay ----------
@@ -451,6 +503,16 @@ class Agent:
         self.post_pending(meta["key"])
         return {}
 
+    async def check_target(self, meta: dict) -> None:
+        """Revalidate a terminal target immediately before mutating it."""
+        if procs.proc_start(meta["pid"]) != meta.get("procStart"):
+            raise RuntimeError("The session is no longer running.")
+        if meta.get("agent") == "codex":
+            current = await asyncio.to_thread(codex.discover, self.cfg.codex_dirs)
+            if not any(m["pid"] == meta["pid"] and m["sid"] == meta["sid"] and not m["ambiguous"]
+                       for m in current):
+                raise RuntimeError("The active Codex terminal changed; refresh the session before continuing.")
+
     async def force(self, meta: dict, cid: str) -> dict:
         """The owner asked to interrupt the session so a waiting message is read now."""
         it = self.outbox.get(cid)
@@ -458,9 +520,12 @@ class Agent:
             raise ValueError("The agent does not know this message (it may have restarted).")
         if it["state"] not in ("sent", "queued"):
             raise ValueError("Only a message already waiting in the session can be sent now.")
+        await self.check_target(meta)
         how = await asyncio.to_thread(self.tmux.send_now, meta["pid"])
+        if how == "idle" and meta.get("agent") == "codex" and meta.get("status") == "busy":
+            raise RuntimeError("Codex is not offering a recognized interrupt shortcut; check its terminal.")
         log.info("send %s forced into %s (%s)", cid, meta["key"], how)
-        if how != "idle":
+        if how != "idle" and meta.get("agent") != "codex":
             asyncio.ensure_future(self.after_force(meta["pid"], cid))
         return {"how": how}
 
@@ -497,6 +562,7 @@ class Agent:
                 it["blobs"] = it["files"] = None
             text = uploads.message_with_paths(it["text"], it["paths"], it["fpaths"])
             it["match"] = norm(text)
+            await self.check_target(meta)
             await asyncio.to_thread(self.tmux.send, meta["pid"], text)
             if it["state"] == "sending":     # the transcript may already show it (delivered)
                 it["state"] = "sent"
@@ -515,6 +581,7 @@ class Agent:
         why = meta.get("exitWhy")
         if why:
             raise ValueError(why)
+        await self.check_target(meta)
         pid, start = meta["pid"], meta.get("procStart")
         if procs.proc_start(pid) != start:
             raise RuntimeError("The session is no longer running.")
@@ -541,6 +608,14 @@ class Agent:
         launch = next((x for x in self.cfg.launch if x.name == name), None)
         if launch is None:
             raise ValueError("Unknown launch command.")
+        resume = str(msg.get("resume") or "").strip()
+        if resume:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", resume):
+                raise ValueError("Invalid resume session ID.")
+            # Commands are trusted configuration; the ID remains strictly alphanumeric.
+            if "codex" not in (launch.name + " " + launch.command).lower() and launch.command.strip() != "cx":
+                raise ValueError("Resume from this form currently supports Codex launch commands.")
+            launch = replace(launch, command=launch.command + " resume " + resume)
         cwd = await asyncio.to_thread(check_dir, msg.get("cwd"))
         if msg.get("mode") == "window":
             return await self.spawn_window(launch, cwd, msg.get("text"))
@@ -702,6 +777,7 @@ class Agent:
             await asyncio.sleep(SWEEP_SEC)
             n += 1
             self.sweep()
+            self.scan_codex()
             if n % (RESCAN_SEC // SWEEP_SEC) == 0:
                 self.scan_all()
 

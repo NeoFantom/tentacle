@@ -502,6 +502,7 @@ class Relay:
         elif op == "spawn":
             fwd.update(account=str(m.get("account") or "")[:100], cwd=str(m.get("cwd") or "")[:1000],
                        text=str(m.get("text") or "")[:100_000],
+                       resume=str(m.get("resume") or "")[:100],
                        mode="window" if m.get("mode") == "window" else "background")
         elif op == "send":
             fwd.update(cid=str(m.get("cid") or "")[:64], text=str(m.get("text") or "")[:500_000])

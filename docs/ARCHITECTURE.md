@@ -17,7 +17,7 @@ project filing or file-processing task queue. The optional `requests watch`
 process stays running to handle changes requested in the app, as specified
 in [REQUESTS.md](REQUESTS.md).
 
-The optional Claude Code console (`tentacle console relay|agent`, the app's
+The optional AI Console (Codex and Claude Code) (`tentacle console relay|agent`, the app's
 Console screen) is a separate, opt-in feature with its own long-running
 processes; it does not use or change the phone HTTP API. See
 [CONSOLE.md](CONSOLE.md).
@@ -42,7 +42,7 @@ Tailscale node, are documented in [CONNECT.md](CONNECT.md).
 | `calls.py` | Recording metadata, manual listing/pulling and content-addressed transcription cache. |
 | `asr/` | Local ASR backends, transcript validation and rendering. |
 | `timeutil.py` | Shared time parsing and conversion. |
-| `console/`, `console_cmd.py` | Optional Claude Code console ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `subagents`, `outbox`, `tmux`, `windows`, `uploads`, `usage`, `hook`, `procs`, `inotify`). Linux-only agent. |
+| `console/`, `console_cmd.py` | Optional AI Console (Codex and Claude Code) ([CONSOLE.md](CONSOLE.md)): `relay.py` (login, static web page in `console/web/`, browser ⇄ agent forwarding), `agent.py` (session discovery, transcript streaming, tmux typing, background sessions) and their stdlib helpers (`auth`, `transcript`, `subagents`, `outbox`, `tmux`, `windows`, `uploads`, `usage`, `hook`, `procs`, `inotify`). Linux-only agent. |
 | `skills/tentacle/SKILL.md` | Agent workflow for phone files, calls, verification codes, phone notifications, SMS and notifying the phone owner. |
 
 The PC core uses Python ≥ 3.11 standard library only. Optional ASR libraries are
@@ -600,7 +600,20 @@ update an app request status, ask the phone to display an alert, or replace its
 private question bank (see
 [REQUESTS.md](REQUESTS.md) and [NOTIFY.md](NOTIFY.md)). Plain HTTP requires a trusted
 network or encrypted transport. The optional console relay grants whoever knows its password read access to
-every live Claude Code session on every computer whose agent connects to it, and the ability to type
+every live interactive Codex or Claude Code session on every computer whose agent connects to it, and the ability to type
 into them; see [CONSOLE.md](CONSOLE.md). Recordings and transcripts remain local; do not
 upload phone content elsewhere without asking. Models may download on first
 use. Recording consent requirements remain the owner's responsibility.
+
+### AI Console: Codex adapter
+
+The optional console also discovers interactive Codex TUI processes with a real
+terminal by their open local rollout files. Only root CLI sessions are shown;
+exec workers and child agents never become independent input targets. It reads
+Codex JSONL message/tool records, omits injected instructions and reasoning,
+and exposes the same additive event protocol with `agent = "codex"` on sessions.
+`console.agent.codex_dirs` selects Codex homes (default `~/.codex`); no Codex
+authentication files are read. Input still goes through the verified tmux pane.
+A process with several open root threads is view only until a single target is
+unambiguous. Codex launch/resume uses configured ordinary TUI commands; it never
+uses `codex exec` for interactive console sessions.

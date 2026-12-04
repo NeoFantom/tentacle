@@ -52,7 +52,7 @@ the single source of truth for module boundaries and contracts.
   and local transcription on demand. Automation lives on
   `experimental/automation`; do not reintroduce a PC daemon, automatic analysis,
   project filing, state database or task queue. The one exception is the
-  optional, opt-in Claude Code console (`tentacle console relay|agent`,
+  optional, opt-in AI Console (Codex and Claude Code) (`tentacle console relay|agent`,
   `docs/CONSOLE.md`), which the maintainer added on purpose; keep it separate
   from the phone API and its `websockets` dependency inside the `console` extra.
 - PC package and console command: `tentacle`. Android packages:

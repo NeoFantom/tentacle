@@ -258,7 +258,7 @@ class ConsoleLaunch:
 
 @dataclass
 class ConsoleAgentConfig:
-    """`tentacle console agent`: runs on the computer with the Claude Code sessions."""
+    """`tentacle console agent`: runs on the computer with the AI agent sessions."""
     relay_url: str = ""             # the console's web address, e.g. https://example.com/console/
     display_name: str = ""          # console label; empty = system friendly name or host name
     machine_id: str = ""            # this computer's stable id in the console; empty = from the host name
@@ -266,6 +266,7 @@ class ConsoleAgentConfig:
     token_file: str = ""
     token_env: str = ""
     use_system_proxy: bool = False
+    codex_dirs: list[str] = field(default_factory=lambda: ["~/.codex"])
     claude_dirs: list[str] = field(default_factory=lambda: ["~/.claude"])
     claude_dir_labels: dict[str, str] = field(default_factory=dict)   # e.g. {"~/.claude-work" = "work"}
     launch_shell: list[str] = field(default_factory=lambda: ["bash", "-ic"])
@@ -286,7 +287,7 @@ class ConsoleAgentConfig:
             _check_machine_id(self.machine_id, where, "machine_id")
         if not isinstance(self.use_system_proxy, bool):
             raise ConfigError(f"[{where}] use_system_proxy must be true or false")
-        for name in ("claude_dirs", "dir_roots"):
+        for name in ("claude_dirs", "codex_dirs", "dir_roots"):
             value = getattr(self, name)
             if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
                 raise ConfigError(f"[{where}] {name} must be an array of non-empty strings")

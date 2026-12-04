@@ -10,7 +10,8 @@ def proc_start(pid: int) -> str | None:
     try:
         with open(f"/proc/{pid}/stat") as f:
             s = f.read()
-        return s[s.rindex(")") + 2:].split()[19]
+        fields = s[s.rindex(")") + 2:].split()
+        return None if fields[0] == "Z" else fields[19]
     except (OSError, ValueError, IndexError):
         return None
 

@@ -25,7 +25,7 @@ class ConsoleConfigTests(unittest.TestCase):
         self.assertEqual(cfg.console.relay.base_path, "/")
         self.assertEqual([x.name for x in cfg.console.agent.launch], ["claude"])
         example = config.from_dict(tomllib.loads(config.example_text())).console
-        self.assertEqual(example.agent.launch[0].command, "claude")
+        self.assertEqual(example.agent.launch[0].command, "codex")
         self.assertEqual(example.relay.port, 8770)
         self.assertEqual(example.agent.claude_dirs, ["~/.claude"])
 
@@ -619,7 +619,7 @@ class HookTests(unittest.TestCase):
                 (sessions / f"{p.pid}.json").write_text(json.dumps({"procStart": procs.proc_start(p.pid),
                                                                      "cwd": "/srv/x", "status": "idle"}))
             (sessions / "123456789.json").write_text(json.dumps({"procStart": "1", "cwd": "/gone"}))
-            cfg = config.ConsoleAgentConfig(claude_dirs=[str(d / ".claude*")],
+            cfg = config.ConsoleAgentConfig(codex_dirs=[], claude_dirs=[str(d / ".claude*")],
                                             claude_dir_labels={str(d / ".claude-work"): "work"})
             rows = hook.background_sessions(cfg)
             self.assertEqual([(r["label"], r["cwd"]) for r in rows], [("work", "/srv/x")])

@@ -1,6 +1,6 @@
-# Claude Code console (optional)
+# AI Console (optional)
 
-The console lets you follow and steer the Claude Code sessions running on your
+The console lets you follow and steer interactive Codex and Claude Code sessions running on your
 computer from the phone: list the live sessions, read each session's full
 history (Markdown and math rendered), see the sub-agents a session is running,
 type messages and attachments into a session as if you were at its terminal,
@@ -14,7 +14,7 @@ phone HTTP API, and the computer side needs one optional Python package.
 ## How it fits together
 
 ```
-computer with Claude Code                 relay (any host the phone can reach)        phone
+computer with Codex / Claude Code                 relay (any host the phone can reach)        phone
 ┌──────────────────────────┐  wss, out   ┌──────────────────────────────────┐  http(s)  ┌──────────────┐
 │ tentacle console agent   │ ──────────▶ │ tentacle console relay           │ ◀──────── │ Console      │
 │ · reads ~/.claude*/      │ Bearer token│ · password login, HttpOnly cookie│           │ screen       │
@@ -23,7 +23,7 @@ computer with Claude Code                 relay (any host the phone can reach)  
 └──────────────────────────┘             └──────────────────────────────────┘
 ```
 
-- The **agent** runs on the computer with the Claude Code sessions. It only
+- The **agent** runs on the computer with the AI sessions. It only
   connects out to the relay. Linux only (it uses `/proc` and inotify); WSL 2
   counts as Linux.
 - The **relay** serves the web page, checks the password and forwards messages
@@ -85,7 +85,7 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    Plain HTTP (`listen = "0.0.0.0:9876"`) is only for a trusted network such as
    your LAN or tailnet: the password and the session content travel unencrypted.
 
-3. Agent config (`[console.agent]` on the computer with Claude Code):
+3. Agent config (`[console.agent]` on the computer with Codex / Claude Code):
 
    ```toml
    [console.agent]
@@ -93,10 +93,15 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    display_name = ""                            # empty = system friendly name or host name
    machine_id = ""                              # stable id (a-z, 0-9, -); empty = from the host name
    token = "…"                                  # or token_file / token_env
+   codex_dirs = ["~/.codex"]                  # Codex homes; no authentication files are read
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
    claude_dir_labels = { "~/.claude" = "main" } # optional names in the session list
    launch_shell = ["bash", "-ic"]
    dir_roots = ["~/projects"]
+
+   [[console.agent.launch]]
+   name = "Codex"
+   command = "codex"
 
    [[console.agent.launch]]
    name = "claude"
@@ -223,7 +228,7 @@ configured console origin and not a display page under `pages/`; it exposes no
 files, tokens or settings. In an ordinary browser there is no bridge and
 nothing of this appears.
 
-## Sending messages: run Claude Code inside tmux
+## Sending messages: run the AI agent inside tmux
 
 The console types a message into a session by pasting it into the session's
 tmux pane and pressing Enter — exactly what you would do at the keyboard, so
@@ -478,3 +483,36 @@ was ported from, so the agent also works with a relay of that tool.
 - A new background session fails with a screen dump: Claude Code showed a prompt
   the agent does not answer (for example an expired login); start it once in a
   terminal.
+
+## Codex
+
+AI Console discovers Codex TUI processes with real terminals through their open
+`<codex home>/sessions/…/rollout-….jsonl` files. Only root interactive CLI threads
+are input targets: background `codex exec` workers and Codex child agents are
+excluded. Child agents appear in the parent's sub-agent panel instead. It shows
+prompts, replies, tool calls/results, busy/idle status and locally recorded quota
+and context numbers. Runtime instructions, reasoning and encrypted content are
+omitted. This uses local Codex implementation details; an update that changes
+rollout format may need an adapter update. No API key or OAuth file is read.
+
+The same verified tmux pane handles send, five-second recall and attachments.
+Start the ordinary TUI with `tmux new -s work codex`, or use a shell wrapper that
+puts each invocation in its own tmux server. An existing TUI outside tmux remains
+view only. If multiple root threads share one process, the console shows them
+as view only rather than guessing which thread the terminal is presenting.
+
+Configure a launch command named `Codex` (or one that includes `codex`, or the
+shell command `cx`). **New session** then starts its ordinary TUI inside tmux;
+**Resume session ID** optionally appends `resume <id>` to that command. The first
+message remains an argument, not interpolated shell text. The agent accepts
+Codex's explicit folder-trust prompt for the directory the owner selected;
+unknown prompts are left alone. After an exit, use this field or `codex resume`
+in a terminal to continue the saved thread.
+
+The session protocol adds optional `agent` = `codex` or `claude`; older agents
+and relay deployments remain compatible. `console.agent.codex_dirs` defaults
+to `["~/.codex"]`; set it to `[]` to disable Codex discovery.
+
+At an empty Codex prompt, before the first rollout exists, the single open
+thread-writer lock supplies the new thread ID. The first message creates the
+rollout and the same console session starts streaming its history.
