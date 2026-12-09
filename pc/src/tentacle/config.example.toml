@@ -139,6 +139,9 @@ use_system_proxy = false
 codex_dirs = ["~/.codex"]  # interactive Codex TUI sessions, discovered through /proc
 claude_dirs = ["~/.claude"]    # Claude Code config dirs to scan; globs allowed, e.g. ["~/.claude*"]
 claude_dir_labels = {}         # names shown in the session list, e.g. { "~/.claude-work" = "work" }
+antigravity_dirs = []          # Antigravity CLI data dirs to scan; globs allowed, e.g. ["~/.gemini/antigravity-cli"]
+antigravity_dir_labels = {}    # names shown in the session list, e.g. { "~/.gemini/antigravity-cli" = "agy" }
+antigravity_quota_file = ""    # optional cached 4-bucket Antigravity quota JSON (fallback when no session snapshot exists)
 launch_shell = ["bash", "-ic"] # runs each launch command; -i makes ~/.bashrc functions and aliases available
 dir_roots = []                 # directories whose subdirectories are offered for new sessions, e.g. ["~/projects"]
 background_tmux_socket = "tentacle-console"   # background sessions run in `tmux -L <this>`
@@ -151,7 +154,9 @@ max_background = 6
 #   ["wt.exe", "-w", "new", "-p", "Ubuntu", "--", "wsl.exe", "-d", "Ubuntu", "--cd", "{cwd}", "--", "bash", "-i", "{script}"]
 window_command = []
 upload_dir = ""                # attachments sent from the console; empty = <data_dir>/console-uploads
-usage_dir = ""                 # folder where your Claude Code status line saves usage snapshots (docs/CONSOLE.md); empty = none
+usage_dir = ""                 # folder where your status line saves usage snapshots (docs/CONSOLE.md); empty = none
+tab_titles_command = []        # optional terminal-tab snapshot adapter
+title_command = []             # optional short-title generator (JSON stdin)
 hold_s = 5                     # seconds a sent message waits before it is typed in (recall window)
 
 # Commands the console may start as background sessions (shown by name).

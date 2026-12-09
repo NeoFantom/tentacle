@@ -27,12 +27,13 @@
       "offlineQueue": "Computer agent offline: new messages stay here and are sent after reconnecting",
       "sessionStopped": "This session is no longer running",
       "tmuxHint": "Sent into the terminal through tmux, exactly as if you typed it.",
-      "viewOnly": "View only: this session is not running inside tmux, so the console cannot type into it. Start Codex or Claude Code inside tmux to send messages from here.",
+      "viewOnly": "View only: this session is not running inside tmux, so the console cannot type into it. Start the agent inside tmux to send messages from here.",
       "loading": "Loading…",
       "connecting": "Connecting to the server…",
       "collapse": "Collapse",
       "you": "You",
       "claude": "Claude",
+      "antigravity": "Antigravity",
       "noOutput": "(No output)",
       "expandText": "Show full text ↓",
       "collapseText": "Collapse ↑",
@@ -51,21 +52,25 @@
       "flush": "Send now",
       "sending": "Typing into the terminal…",
       "sentWaiting": "Typed into the terminal, waiting for the agent to read it",
-      "sentBusy": "Typed into the terminal; The agent will read it after the current step",
+      "sentBusy": "Typed into the terminal; the agent will read it after the current step",
       "dismiss": "Hide",
       "force": "Interrupt & send",
       "usageAria": "Usage of this session's account",
+      "untitledSession": "New session",
       "usageTip": "{label}: {pct}% used",
       "usageReset": ", resets in {d}",
       "usageStale": " (cached more than an hour ago)",
       "usageCtx": "Context: {pct}% of this session's window used",
+      "usageCtxLeft": "{pct}% left",
+      "usageCtxDetail": "Context: {used}% used · {left}% remaining",
+      "usageCtxTokens": " ({rem} tokens)",
       "forceTitle": "Interrupt and send now?",
-      "forceBody": "Interrupts the current step using the agent’s terminal shortcut. The session then reads the waiting message.",
+      "forceBody": "Claude stops the current step and reads your waiting message right away. A command that is still running keeps going in the background.",
       "forceGo": "Interrupt and send",
       "forcing": "Interrupting…",
       "forceIdle": "The session is not busy; Claude will read the message in a moment.",
       "forceError": "Could not interrupt: {error}",
-      "queuedBusy": "Queued in the session; The agent will read it after the current step",
+      "queuedBusy": "Queued in the session; Claude will read it after the current step",
       "queuedReady": "Received by the session; processing shortly",
       "retry": "Retry",
       "restore": "Restore to composer",
@@ -147,6 +152,7 @@
       "exitDetails": "{account} · {cwd} · pid {pid}. ",
       "exitBusy": "It is working right now; exiting interrupts the current step. ",
       "exitNote": "Ends the agent process and keeps its transcript. Resume later with codex resume or claude --resume. Background sessions close together with their tmux session.",
+      "exitNoteAg": "Antigravity shuts down normally (like quitting it in the terminal). Background sessions are closed together with their tmux session. The conversation is kept.",
       "exitError": "Could not exit: {error}",
       "kilobytes": "{n} KB",
       "megabytes": "{n} MB",
@@ -182,8 +188,8 @@
       "newSession": "New session",
       "modeBackground": "Background",
       "modeWindow": "Foreground (on the computer's screen)",
-      "newWindowNote": "Opens a terminal (a new tab or window, as the computer is set up) on the computer's screen running the command in this directory, so you can continue at the keyboard. If the command runs an AI agent inside tmux, you can send messages to it from here too.",
-      "newSessionNote": "Starts the selected AI agent in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.",
+      "newWindowNote": "Opens a terminal (a new tab or window, as the computer is set up) on the computer's screen running the command in this directory, so you can continue at the keyboard. If the command runs Claude Code inside tmux, you can send messages to it from here too.",
+      "newSessionNote": "Starts Claude Code in the background on the computer (its own tmux server, not shown in any terminal window). Messages you send are typed into it as your own input.",
       "command": "Command",
       "workingDirectory": "Working directory (an existing absolute path on the computer)",
       "workingDirectoryPlaceholder": "~/projects/…",
@@ -223,12 +229,13 @@
       "offlineQueue": "本机代理暂时不在线：现在发的消息先留在本页，连上后自动发出",
       "sessionStopped": "这个会话已经不在运行",
       "tmuxHint": "经 tmux 送进终端：等同你本人打字。",
-      "viewOnly": "仅供查看：这个会话未在 tmux 中运行，控制台无法向它输入。请在 tmux 中启动 Codex 或 Claude Code，即可从这里发送消息。",
+      "viewOnly": "仅供查看：这个会话未在 tmux 中运行，控制台无法向它输入。请在 tmux 中启动 agent，即可从这里发送消息。",
       "loading": "加载中…",
       "connecting": "连接服务器…",
       "collapse": "收起",
       "you": "你",
       "claude": "Claude",
+      "antigravity": "Antigravity",
       "noOutput": "（无输出）",
       "expandText": "展开全文 ↓",
       "collapseText": "收起 ↑",
@@ -251,17 +258,21 @@
       "dismiss": "隐藏",
       "force": "打断并发送",
       "usageAria": "这个会话所用账号的额度",
+      "untitledSession": "新会话",
       "usageTip": "{label}：已用 {pct}%",
       "usageReset": "，{d} 后重置",
       "usageStale": "（一小时前的缓存）",
       "usageCtx": "上下文：本会话已用 {pct}%",
+      "usageCtxLeft": "余{pct}%",
+      "usageCtxDetail": "上下文：已用 {used}% · 剩余 {left}%",
+      "usageCtxTokens": "（余 {rem} tokens）",
       "forceTitle": "打断并立即发送？",
-      "forceBody": "使用 agent 的终端快捷键打断当前步骤，让会话读取排队的消息。",
+      "forceBody": "Claude 会停下当前这一步，马上读你排队的消息。还在跑的命令会转到后台继续。",
       "forceGo": "打断并发送",
       "forcing": "正在打断…",
-      "forceIdle": "会话现在不忙，Agent 马上会读到这条消息。",
+      "forceIdle": "会话现在不忙，Claude 马上会读到这条消息。",
       "forceError": "没能打断：{error}",
-      "queuedBusy": "已进入会话的待处理队列，Agent 这一步结束后读到",
+      "queuedBusy": "已进入会话的待处理队列，Claude 这一步结束后读到",
       "queuedReady": "会话已收到，马上处理",
       "retry": "重试",
       "restore": "放回输入框",
@@ -343,6 +354,7 @@
       "exitDetails": "{account} · {cwd} · pid {pid}。",
       "exitBusy": "它正在工作，退出会立即打断当前这一步。",
       "exitNote": "结束 agent 进程并保留会话记录，之后可用 codex resume 或 claude --resume 继续。后台会话会连同其 tmux 会话一起关闭。",
+      "exitNoteAg": "Antigravity 会正常关闭（相当于在终端里退出）。后台会话会连同其 tmux 会话一起关闭，对话记录保留。",
       "exitError": "没退出：{error}",
       "kilobytes": "{n} KB",
       "megabytes": "{n} MB",
@@ -378,8 +390,8 @@
       "newSession": "新建会话",
       "modeBackground": "后台",
       "modeWindow": "前台（显示在电脑屏幕上）",
-      "newWindowNote": "在电脑屏幕上打开终端（新标签页或新窗口，取决于电脑上的设置），在这个目录里运行所选命令，回到电脑前可以直接接着用。如果它在 tmux 里运行 AI agent，也可以从这里给它发消息。",
-      "newSessionNote": "在电脑上后台启动 Codex 或 Claude Code（使用独立的 tmux 服务器，不显示在任何终端窗口中）。你发送的消息会作为你自己的输入键入其中。",
+      "newWindowNote": "在电脑屏幕上打开终端（新标签页或新窗口，取决于电脑上的设置），在这个目录里运行所选命令，回到电脑前可以直接接着用。如果它在 tmux 里运行 Claude Code，也可以从这里给它发消息。",
+      "newSessionNote": "在电脑上后台启动 Claude Code（使用独立的 tmux 服务器，不显示在任何终端窗口中）。你发送的消息会作为你自己的输入键入其中。",
       "command": "启动命令",
       "workingDirectory": "工作目录（电脑上已存在的绝对路径）",
       "workingDirectoryPlaceholder": "~/projects/…",
@@ -599,7 +611,7 @@
   // ---------- Sessions ----------
   function lastActive(s) { return Math.max(s.statusAt || 0, s.lastTs ? Date.parse(s.lastTs) : 0); }
   function shortCwd(c) { return (c || "").replace(/^(?:\/(?:home|Users)\/[^/]+|\/root)(?=\/|$)/, "~"); }
-  function sessTitle(s) { return s.title || s.name || shortCwd(s.cwd); }
+  function sessTitle(s) { return s.displayTitle || (s.titleSource === "pending" ? t("untitledSession") : s.title || s.name || shortCwd(s.cwd)); }
   // In-app top bar (same skeleton as the phone face's): one pill says how many sessions there are
   // and opens their list; the computer's name sits right of the app's flip ball.
   function renderAppBar() {
@@ -864,27 +876,26 @@
   function buildTurns() {
     const seqs = [...S.ev.keys()].sort((a, b) => a - b);
     const turns = [];
-    let cur = null;
+    let cur = null, tools = new Map();
     for (const q of seqs) {
       const e = S.ev.get(q);
       if (e.k === "prompt" || e.k === "peer") {
         cur = { head: e, items: [], n: 1, last: e.seq };
         turns.push(cur);
+        tools = new Map();
         continue;
       }
       if (!cur) { cur = { head: null, items: [], n: 0, last: -1 }; turns.push(cur); }
       cur.n++; cur.last = e.seq;
       const last = cur.items[cur.items.length - 1];
       if (e.k === "tool") {
-        if (last && last.k === "tools") last.list.push({ call: e, res: null });
-        else cur.items.push({ k: "tools", seq: e.seq, list: [{ call: e, res: null }] });
+        const pair = { call: e, res: null };
+        if (last && last.k === "tools") last.list.push(pair);
+        else cur.items.push({ k: "tools", seq: e.seq, list: [pair] });
+        tools.set(e.id, pair);
       } else if (e.k === "result") {
-        for (let i = cur.items.length - 1; i >= 0; i--) {
-          const it = cur.items[i];
-          if (it.k !== "tools") continue;
-          const t = it.list.find((x) => x.call.id === e.id);
-          if (t) { t.res = e; break; }
-        }
+        const pair = tools.get(e.id);
+        if (pair) pair.res = e;
       } else {
         cur.items.push(e);
       }
@@ -895,6 +906,14 @@
   const FOLD_PX = 320;   // Fold tall message bodies by default.
   function foldTop(id) { return `<button class="link fold fold-top" data-fold="${esc(id)}">${t("collapse")}</button>`; }
   function foldBar(id) { return `<div class="fold-bar"><button class="fold-btn" data-fold="${esc(id)}"></button></div>`; }
+  const markdownByEvent = new WeakMap();
+  function eventMarkdown(e) {
+    const old = markdownByEvent.get(e);
+    if (old && old.text === e.text) return old.html;
+    const html = md(e.text);
+    markdownByEvent.set(e, { text: e.text, html });
+    return html;
+  }
   function renderTurn(turn, idx) {
     const tid = turn.head ? `t${turn.head.seq}` : `t0-${idx}`;
     const tf = S.foldedTurns.has(tid);
@@ -912,7 +931,8 @@
     // A tool group has no timestamp of its own: use its first call's.
     const itemTs = (x) => x.ts ?? (x.list && x.list[0] && x.list[0].call.ts);
     const t0 = itemTs(turn.items[0]), t1 = itemTs(turn.items[turn.items.length - 1]);
-    h += `<div class="msg ai${tf ? " collapsed" : ""}"><div class="msg-head"><span class="who">${esc(curSess()?.agent === "codex" ? "Codex" : t("claude"))}</span><span>${clock(t0)}${t1 && clock(t1) !== clock(t0) ? " – " + clock(t1) : ""}</span>`;
+    const aiWho = curSess()?.kind === "antigravity" ? t("antigravity") : curSess()?.agent === "codex" ? "Codex" : t("claude");
+    h += `<div class="msg ai${tf ? " collapsed" : ""}"><div class="msg-head"><span class="who">${esc(aiWho)}</span><span>${clock(t0)}${t1 && clock(t1) !== clock(t0) ? " – " + clock(t1) : ""}</span>`;
     h += `<button class="link fold" data-turn="${tid}">${tf ? t("expandReply", { n: texts.length }) : t("collapse")}</button></div>`;
     if (tf) {
       const last = texts[texts.length - 1];
@@ -923,7 +943,7 @@
     for (const it of turn.items) {
       if (it.k === "text") {
         const mid = `m${it.seq}`;
-        h += `<div class="seg" data-mid="${mid}"><div class="seg-head">${foldTop(mid)}</div><div class="body md">${md(it.text)}</div>${foldBar(mid)}</div>`;
+        h += `<div class="seg" data-mid="${mid}"><div class="seg-head">${foldTop(mid)}</div><div class="body md">${eventMarkdown(it)}</div>${foldBar(mid)}</div>`;
       } else if (it.k === "tools") {
         const gid = `g${it.seq}`;
         const names = [...new Set(it.list.map((x) => x.call.name))].join(t("listSeparator"));
@@ -956,16 +976,14 @@
   function applyFolds(root) {
     const boxes = [...root.querySelectorAll("[data-mid]")];
     const lastSeg = [...document.querySelectorAll("#turns .seg")].pop();
-    for (const box of boxes) {
-      // Keep the latest segment open even when newer content arrives.
+    const heights = boxes.map((box) => box.querySelector(":scope > .body").scrollHeight);
+    boxes.forEach((box, i) => {
       if (box === lastSeg) S.unfoldedMsgs.add(box.dataset.mid);
-      const id = box.dataset.mid;
-      const body = box.querySelector(":scope > .body");
-      const long = body.scrollHeight > FOLD_PX;
+      const id = box.dataset.mid, long = heights[i] > FOLD_PX;
       box.classList.toggle("long", long);
       const folded = long && (S.foldedMsgs.has(id) || (!S.unfoldedMsgs.has(id) && box !== lastSeg));
       setFold(box, folded);
-    }
+    });
   }
   function setFold(box, folded) {
     box.classList.toggle("folded", folded);
@@ -991,7 +1009,13 @@
       }
       next.set(tid, node);
     });
-    $("#turns").replaceChildren(...[...next.values()].map((n) => n.el));
+    const container = $("#turns");
+    for (const [id, node] of old) if (!next.has(id) || next.get(id).el !== node.el) node.el.remove();
+    let cursor = container.firstElementChild;
+    for (const node of next.values()) {
+      if (node.el === cursor) cursor = cursor.nextElementSibling;
+      else container.insertBefore(node.el, cursor);
+    }
     S.dom = next;
     for (const el of fresh) { fixLinks(el); applyFolds(el); }
     $("#empty").hidden = turns.length > 0 || !$("#pending").hidden;
@@ -1448,10 +1472,11 @@
     $("#ns-err").textContent = "";
     try {
       const mode = nsModeValue();
-      const resume = $("#ns-resume").value.trim();
+      const resume = ($("#ns-resume")?.value || "").trim();
       const d = await req("spawn", { account, cwd, text, mode, resume, ...nsHost() });
       store.set("console.newAccount", account); store.set("console.newCwd", cwd); store.set("console.newMode", mode);
-      $("#ns-text").value = ""; $("#ns-resume").value = "";
+      $("#ns-text").value = "";
+      if ($("#ns-resume")) $("#ns-resume").value = "";
       closeDlg(dlg);
       select(d.key);
     } catch (err) {
@@ -1477,7 +1502,7 @@
       exKey = s.key;
       $("#ex-title").textContent = t("exitTitle", { title: sessTitle(s) });
       $("#ex-body").textContent = t("exitDetails", { account: s.account, cwd: shortCwd(s.cwd), pid: s.pid })
-        + (s.status === "busy" ? t("exitBusy") : "") + t("exitNote");
+        + (s.status === "busy" ? t("exitBusy") : "") + t(s.kind === "antigravity" ? "exitNoteAg" : "exitNote");
       go.hidden = false; go.disabled = false; go.textContent = t("exit"); $("#ex-cancel").textContent = t("cancel");
     }
     exDlg.showModal(); layerOpen("exit-dlg", () => closeDlg(exDlg));
@@ -1674,16 +1699,30 @@
     if (sec >= 60) return `${Math.floor(sec / 60)}m`;
     return `${sec}s`;
   }
+  function usageTokens(n) {
+    if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+    if (n >= 1000) return `${Math.round(n / 1000)}k`;
+    return String(Math.round(n));
+  }
   function usageHTML(u) {
     const item = (label, pct, left, stale, tip) => {
       const p = Math.max(0, Math.min(100, pct)), lvl = p < 50 ? "ok" : p < 80 ? "mid" : "high";
       return `<span class="u-item u-${lvl}" title="${esc(tip)}"><b>${esc(label)}</b><i class="u-bar"><i style="width:${p.toFixed(0)}%"></i></i>`
         + `<span>${p.toFixed(0)}%${stale ? "~" : ""}</span>${left != null ? `<span class="u-reset">${usageDur(left)}</span>` : ""}</span>`;
     };
-    const parts = u.limits.map((x) => item(x.label, x.pct, x.left, x.stale,
+    const parts = (u.limits || []).map((x) => item(x.label, x.pct, x.left, x.stale,
       t("usageTip", { label: x.label, pct: x.pct.toFixed(0) }) + (x.left != null ? t("usageReset", { d: usageDur(x.left) }) : "")
       + (x.stale ? t("usageStale") : "")));
-    if (u.ctx != null) parts.push(item("Ctx", u.ctx, null, false, t("usageCtx", { pct: u.ctx.toFixed(0) })));
+    if (u.ctx != null) {
+      const used = Math.max(0, Math.min(100, u.ctx));
+      const leftPct = u.ctxLeft != null ? Math.max(0, Math.min(100, u.ctxLeft)) : Math.max(0, 100 - used);
+      const lvl = used < 50 ? "ok" : used < 80 ? "mid" : "high";
+      const remTok = u.ctxRemTokens != null ? usageTokens(u.ctxRemTokens) : null;
+      const tip = t("usageCtxDetail", { used: used.toFixed(0), left: leftPct.toFixed(0) })
+        + (remTok ? t("usageCtxTokens", { rem: remTok }) : "");
+      parts.push(`<span class="u-item u-${lvl}" title="${esc(tip)}"><b>Ctx</b><i class="u-bar"><i style="width:${used.toFixed(0)}%"></i></i>`
+        + `<span>${esc(t("usageCtxLeft", { pct: leftPct.toFixed(0) }))}</span>${remTok ? `<span class="u-reset">${esc(remTok)}</span>` : ""}</span>`);
+    }
     return `<span class="usage" role="group" aria-label="${esc(t("usageAria"))}">${parts.join("")}</span>`;
   }
 
@@ -1763,7 +1802,7 @@
     location.reload();
   });
 
-  const KEY_HASH = /^#s\/([a-z0-9-]+:\d+)/;   // "#s/<machine id>:<pid>"
+  const KEY_HASH = /^#s\/([a-z0-9-]+:\d+(?:-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)$/;   // Claude/Antigravity PID or Codex PID-UUID.
   let started = false;
   function start() {
     if (started) return;

@@ -18,9 +18,10 @@ import os
 import re
 import secrets
 import signal
-from dataclasses import replace
 import socket
+import subprocess
 import time
+from dataclasses import replace
 from urllib.parse import urlsplit, urlunsplit
 
 import websockets
@@ -28,10 +29,12 @@ from websockets.asyncio.client import connect
 
 from .. import __version__
 from ..config import machine_id_from
-from . import codex, device_name, procs, uploads, windows
+from . import antigravity, codex, device_name, procs, uploads, windows
+from .antigravity import AgSubagentScanner, AgTranscript
 from .inotify import IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, Inotify
 from .outbox import Outbox, norm
 from .subagents import SubagentScanner
+from .titles import Titles
 from .tmux import Tmux, TmuxError, check_dir, is_bg_pid
 from .usage import Usage
 from .tmux import launch_env as tmux_launch_env
@@ -45,10 +48,12 @@ SWEEP_SEC = 5
 AGENTS_SEC = 2
 FORCE_CHECK_SEC = 3
 RESCAN_SEC = 30
+NOTIFY_SETTLE_SEC = 1.5
+AG_SYNC_DEBOUNCE_SEC = 0.3
 SESSION_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE
 TRANSCRIPT_MASK = IN_MODIFY | IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO
 PUBLIC_KEYS = ("key", "pid", "sid", "cwd", "name", "status", "statusAt", "startedAt", "account", "kind",
-               "title", "lastPrompt", "lastTs", "via", "bg", "exitWhy", "agent")
+               "title", "lastPrompt", "lastTs", "via", "bg", "exitWhy", "agent", "displayTitle", "titleSource")
 
 
 def agent_ws_url(url: str) -> str:
@@ -68,7 +73,10 @@ def usage_sig(u: dict | None) -> str:
     if not u:
         return ""
     return json.dumps([[x["label"], round(x["pct"]), (x["left"] or 0) // 60, x.get("stale")] for x in u["limits"]]
-                      + [u.get("ctx") and round(u["ctx"])])
+                      + [u.get("ctx") is not None and round(u["ctx"]),
+                         u.get("ctxLeft") is not None and round(u["ctxLeft"]),
+                         u.get("ctxRemTokens") is not None and u["ctxRemTokens"] // 1000,
+                         u.get("quotaGroup")])
 
 
 def exit_block(meta: dict) -> str | None:
@@ -85,19 +93,23 @@ def exit_block(meta: dict) -> str | None:
 
 class Agent:
     def __init__(self, cfg, token: str, upload_dir: str, *, tmux: Tmux | None = None,
-                 runtime_dir: str | None = None):
+                 runtime_dir: str | None = None, proc_root: str = "/proc"):
         self.cfg = cfg
         self.token = token
         self.upload_dir = upload_dir
         self.runtime_dir = runtime_dir or os.path.join(os.path.dirname(upload_dir.rstrip("/")) or ".",
                                                        "console-runtime")
+        self.proc_root = proc_root
         self.tmux = tmux or Tmux(cfg.background_tmux_socket)
         self.ino = Inotify()
         self.sessions: dict[str, dict] = {}     # key (pid as string) → meta
         self.pidfds: dict[str, int] = {}
-        self.transcripts: dict[str, Transcript] = {}   # real jsonl path → parser
+        self.transcripts: dict[str, Transcript | AgTranscript] = {}   # real jsonl path → parser
         self.transcript_dirs: set[str] = set()
         self.session_dirs: set[str] = set()
+        self.ag_presence_dirs: set[str] = set()
+        self.ag_db_dirs: set[str] = set()
+        self.ag_sync_timer = None
         self.subs: set[str] = set()
         self.ws = None
         self.out: asyncio.Queue | None = None
@@ -107,14 +119,25 @@ class Agent:
         self.via_cache: dict[tuple[int, str], str | None] = {}
         self.subagents = SubagentScanner()
         self.codex_subagents = codex.CodexSubagents()
+        self.ag_subagents = AgSubagentScanner()
         self.agents_sent: dict[str, str] = {}   # key → last sub-agent list pushed
-        self.usage = Usage(cfg.usage_path)
+        self.usage = Usage(cfg.usage_path, cfg.antigravity_quota_path)
         self.usage_sent: dict[str, str] = {}    # key → last usage pushed
+        self.notify_state: dict[str, dict] = {}  # key → reply-complete notification tracking
+        self.titles = Titles(os.path.join(self.runtime_dir, "titles.json"))
 
     # ---------- discovery ----------
     def claude_dirs(self) -> list[str]:
         out = []
         for pat in self.cfg.claude_dir_patterns:
+            for d in sorted(glob.glob(pat)) if glob.has_magic(pat) else [pat]:
+                if os.path.isdir(d) and d not in out:
+                    out.append(d)
+        return out
+
+    def antigravity_dirs(self) -> list[str]:
+        out = []
+        for pat in self.cfg.antigravity_dir_patterns:
             for d in sorted(glob.glob(pat)) if glob.has_magic(pat) else [pat]:
                 if os.path.isdir(d) and d not in out:
                     out.append(d)
@@ -130,19 +153,23 @@ class Agent:
             for p in glob.glob(os.path.join(sd, "*.json")):
                 self.load_session_file(p)
         self.scan_codex()
+        self.scan_antigravity()
 
     def scan_codex(self) -> None:
-        live = set()
-        for info in codex.discover(self.cfg.codex_dirs):
+        if not self.cfg.codex_dirs:
+            return
+        live: set[str] = set()
+        for info in codex.discover(self.cfg.codex_dirs, proc_root=self.proc_root):
             pid, sid = info["pid"], info["sid"]
             key = f"{pid}-{sid}"
-            start = procs.proc_start(pid)
+            start = procs.proc_start(pid, proc_root=self.proc_root)
             if start is None:
                 continue
             live.add(key)
             old = self.sessions.get(key)
+            old_status = old.get("status") if old else None
             meta = {**info, "key": key, "agent": "codex", "account": "Codex",
-                    "name": "Codex", "status": "idle", "statusAt": info.get("startedAt"),
+                    "name": "Codex", "status": old_status or "idle", "statusAt": info.get("startedAt"),
                     "kind": "interactive", "procStart": start, "entrypoint": "cli",
                     "via": "tmux" if not info["ambiguous"] and self.tmux.pane(pid) else None,
                     "bg": is_bg_pid(pid)}
@@ -159,10 +186,89 @@ class Agent:
                         self.outbox.match_delivered(key, e["text"])
                 self.post_pending(key)
             self.refresh_meta(meta, tr)
+            if old is None:
+                self._init_notify_state(key, meta, tr)
+            else:
+                self._handle_status_change(meta, old_status, tr)
             if old is None or any(old.get(k) != meta.get(k) for k in PUBLIC_KEYS):
                 self.mark_list_dirty()
         for key, meta in list(self.sessions.items()):
             if meta.get("agent") == "codex" and key not in live:
+                self.drop_session(key)
+
+    def schedule_ag_sync(self) -> None:
+        if self.ag_sync_timer is None and self.loop is not None:
+            self.ag_sync_timer = self.loop.call_later(AG_SYNC_DEBOUNCE_SEC, self._run_ag_sync)
+
+    def _run_ag_sync(self) -> None:
+        self.ag_sync_timer = None
+        self.scan_antigravity()
+
+    def scan_antigravity(self) -> None:
+        ag_dirs = self.antigravity_dirs()
+        if not ag_dirs:
+            return
+        for d in ag_dirs:
+            if d not in self.ag_db_dirs and self.ino.watch(d, SESSION_MASK | IN_MODIFY) is not None:
+                self.ag_db_dirs.add(d)
+            pd = os.path.join(d, "presence")
+            if os.path.isdir(pd) and pd not in self.ag_presence_dirs and self.ino.watch(pd, SESSION_MASK) is not None:
+                self.ag_presence_dirs.add(pd)
+        discovered = antigravity.discover_processes(ag_dirs, proc_root=self.proc_root)
+        by_dir: dict[str, list[str]] = {}
+        for proc in discovered:
+            by_dir.setdefault(proc["agDir"], []).append(proc["sid"])
+        summaries_by_dir = {d: antigravity.read_summaries(d, sids) for d, sids in by_dir.items()}
+        live_keys: set[str] = set()
+        for proc in discovered:
+            pid = proc["pid"]
+            start = proc["procStart"]
+            sid = proc["sid"]
+            ag_dir = proc["agDir"]
+            key = str(pid)
+            live_keys.add(key)
+            old = self.sessions.get(key)
+            old_pub = {k: old.get(k) for k in PUBLIC_KEYS} if old else None
+            old_status = old.get("status") if old else None
+            cache_key = (pid, start)
+            if cache_key not in self.via_cache:
+                self.via_cache[cache_key] = "tmux" if self.tmux.pane(pid) else None
+            summary = summaries_by_dir.get(ag_dir, {}).get(sid) or {}
+            cwd = summary.get("cwd") or proc.get("cwdFallback") or (old.get("cwd") if old else "") or ""
+            status = summary.get("status") or "idle"
+            status_at = summary.get("statusAt") or (old.get("statusAt") if old else int(time.time() * 1000))
+            started_at = summary.get("lastUserAt") or (old.get("startedAt") if old else status_at)
+            meta = {
+                "key": key, "pid": pid, "sid": sid, "agent": "antigravity", "cwd": cwd,
+                "name": None, "status": status,
+                "statusAt": status_at, "startedAt": started_at,
+                "account": self.cfg.ag_label_for(ag_dir), "cfgDir": ag_dir,
+                "kind": "antigravity", "version": None,
+                "procStart": start, "entrypoint": "cli",
+                "via": self.via_cache[cache_key], "bg": is_bg_pid(pid),
+                "dbTitle": summary.get("title"),
+            }
+            meta["exitWhy"] = exit_block(meta)
+            self.sessions[key] = meta
+            if key not in self.pidfds and self.proc_root == "/proc" and hasattr(os, "pidfd_open") and self.loop is not None:
+                try:
+                    fd = os.pidfd_open(pid)
+                    self.pidfds[key] = fd
+                    self.loop.add_reader(fd, self.drop_session, key)
+                except OSError:
+                    pass
+            tr = self.attach_transcript(meta)
+            if old is None or old.get("sid") != meta["sid"]:
+                log.info("session %s %s %s (antigravity)", key, meta["account"], meta["cwd"])
+                self._init_notify_state(key, meta, tr)
+            else:
+                self._handle_status_change(meta, old_status, tr)
+            self.refresh_meta(meta, tr)
+            new_pub = {k: meta.get(k) for k in PUBLIC_KEYS}
+            if old_pub != new_pub:
+                self.mark_list_dirty()
+        for key, meta in list(self.sessions.items()):
+            if meta.get("kind") == "antigravity" and key not in live_keys:
                 self.drop_session(key)
 
     def load_session_file(self, path: str) -> None:
@@ -186,6 +292,7 @@ class Agent:
             return
         cfg_dir = os.path.dirname(os.path.dirname(path))
         old = self.sessions.get(key)
+        old_status = old.get("status") if old else None
         cache_key = (pid, start)
         if cache_key not in self.via_cache:
             self.via_cache[cache_key] = "tmux" if self.tmux.pane(pid) else None
@@ -200,7 +307,7 @@ class Agent:
         }
         meta["exitWhy"] = exit_block(meta)
         self.sessions[key] = meta
-        if key not in self.pidfds and hasattr(os, "pidfd_open"):
+        if key not in self.pidfds and hasattr(os, "pidfd_open") and self.loop is not None:
             try:
                 fd = os.pidfd_open(pid)
                 self.pidfds[key] = fd
@@ -210,6 +317,9 @@ class Agent:
         tr = self.attach_transcript(meta)
         if old is None or old.get("sid") != meta["sid"]:
             log.info("session %s %s %s", key, meta["account"], meta["cwd"])
+            self._init_notify_state(key, meta, tr)
+        else:
+            self._handle_status_change(meta, old_status, tr)
         self.refresh_meta(meta, tr)
         self.mark_list_dirty()
 
@@ -218,6 +328,9 @@ class Agent:
         if fd is not None:
             self.loop.remove_reader(fd)
             os.close(fd)
+        nst = self.notify_state.pop(key, None)
+        if nst and nst.get("timer"):
+            nst["timer"].cancel()
         self.outbox.drop_key(key)
         meta = self.sessions.pop(key, None)
         if meta is not None:
@@ -229,13 +342,16 @@ class Agent:
 
     def sweep(self) -> None:
         for key, meta in list(self.sessions.items()):
-            if procs.proc_start(meta["pid"]) != meta["procStart"]:
+            pr = self.proc_root if meta.get("agent") in ("antigravity", "codex") else "/proc"
+            if procs.proc_start(meta["pid"], proc_root=pr) != meta["procStart"]:
                 self.drop_session(key)
 
     # ---------- transcripts ----------
     def transcript_path(self, meta: dict) -> str | None:
         if meta.get("agent") == "codex":
             return meta.get("path")
+        if meta.get("kind") == "antigravity":
+            return antigravity.transcript_path_for(meta["cfgDir"], meta.get("sid"))
         sid, cwd = meta.get("sid"), meta.get("cwd") or ""
         if not sid or not re.fullmatch(r"[A-Za-z0-9_-]+", str(sid)):
             return None
@@ -250,23 +366,32 @@ class Agent:
         projects = os.path.realpath(os.path.join(meta["cfgDir"], "projects"))
         return os.path.join(projects, procs.encode_cwd(cwd), f"{sid}.jsonl")
 
-    def attach_transcript(self, meta: dict) -> Transcript | None:
+    def attach_transcript(self, meta: dict) -> Transcript | AgTranscript | None:
         p = self.transcript_path(meta)
         meta["path"] = p
         if not p:
             return None
+        is_ag = meta.get("kind") == "antigravity"
+        is_codex = meta.get("agent") == "codex"
         d = os.path.dirname(p)
-        try:
-            os.makedirs(d, exist_ok=True)      # Claude Code creates the same directory on its first message
-        except OSError:
-            pass
-        if d not in self.transcript_dirs and self.ino.watch(d, TRANSCRIPT_MASK) is not None:
+        if not is_ag and not is_codex:
+            try:
+                os.makedirs(d, exist_ok=True)      # Claude Code creates the same directory on its first message
+            except OSError:
+                pass
+        just_watched = False
+        if os.path.isdir(d) and d not in self.transcript_dirs and self.ino.watch(d, TRANSCRIPT_MASK) is not None:
             self.transcript_dirs.add(d)
+            just_watched = True
         tr = self.transcripts.get(p)
         if tr is None:
-            tr = self.transcripts[p] = (codex.CodexTranscript(p) if meta.get("agent") == "codex" else Transcript(p))
+            tr = self.transcripts[p] = (
+                AgTranscript(p) if is_ag else codex.CodexTranscript(p) if is_codex else Transcript(p)
+            )
             tr.read_new()
             tr.enqueued.clear()
+        elif just_watched:
+            self.on_transcript_change(p)
         return tr
 
     def gc_transcripts(self) -> None:
@@ -275,21 +400,29 @@ class Agent:
             if p not in live:
                 del self.transcripts[p]
         live_dirs = {os.path.dirname(p) for p in live}
+        keep = self.session_dirs | self.ag_presence_dirs | self.ag_db_dirs
         for d in list(self.transcript_dirs):
-            if d not in live_dirs and d not in self.session_dirs:
+            if d not in live_dirs and d not in keep:
                 self.ino.unwatch(d)
                 self.transcript_dirs.discard(d)
 
-    @staticmethod
-    def refresh_meta(meta: dict, tr: Transcript | None) -> None:
+    def refresh_meta(self, meta: dict, tr: Transcript | AgTranscript | None) -> None:
+        if self.cfg.title_command or self.cfg.tab_titles_command:
+            meta["displayTitle"], meta["titleSource"] = self.titles.display(
+                meta, meta.get("dbTitle") or (tr.title if tr else None)
+            )
         if tr is None:
+            meta["title"] = meta.get("dbTitle") or meta.get("title")
             return
         if isinstance(tr, codex.CodexTranscript):
             meta["status"] = tr.status
             meta["statusAt"] = tr.status_at or meta.get("startedAt")
-        meta["title"] = tr.title
+        meta["title"] = meta.get("dbTitle") or tr.title
         meta["lastPrompt"] = tr.last_prompt()
-        meta["lastTs"] = tr.events[-1]["ts"] if tr.events else None
+        if tr.events:
+            meta["lastTs"] = tr.events[-1]["ts"]
+        elif meta.get("kind") != "antigravity":
+            meta["lastTs"] = None
 
     def on_transcript_change(self, path: str) -> None:
         tr = self.transcripts.get(path)
@@ -299,9 +432,11 @@ class Agent:
         enq, tr.enqueued = tr.enqueued, []
         if not new and not enq:
             if isinstance(tr, codex.CodexTranscript):
-                for meta in self.sessions.values():
+                for meta in list(self.sessions.values()):
                     if meta.get("path") == path and meta.get("status") != tr.status:
+                        old_status = meta.get("status")
                         self.refresh_meta(meta, tr)
+                        self._handle_status_change(meta, old_status, tr)
                         self.mark_list_dirty()
             return
         for meta in list(self.sessions.values()):
@@ -309,12 +444,16 @@ class Agent:
                 continue
             key = meta["key"]
             if new:
-                before = (meta.get("title"), meta.get("lastPrompt"), meta.get("status"))
+                old_status = meta.get("status")
+                before = (meta.get("title"), meta.get("lastPrompt"), old_status, meta.get("displayTitle"))
                 self.refresh_meta(meta, tr)
-                if before != (meta.get("title"), meta.get("lastPrompt"), meta.get("status")):
+                if before != (meta.get("title"), meta.get("lastPrompt"), meta.get("status"), meta.get("displayTitle")):
                     self.mark_list_dirty()
                 if key in self.subs:
                     self.post({"t": "events", "key": key, "events": [lite(e) for e in new]})
+                if isinstance(tr, codex.CodexTranscript) and old_status != meta.get("status"):
+                    self._handle_status_change(meta, old_status, tr)
+                self._on_live_events(meta, tr, new)
             # Reconcile console messages: entered the pending queue → queued; in the transcript → delivered.
             # Events go out before the pending list so the page swaps the bubble without a gap.
             hit = [self.outbox.match_queued(key, t) for t in enq]
@@ -323,17 +462,128 @@ class Agent:
                 self.post_pending(key)
 
     def on_inotify(self) -> None:
+        ag_changed = False
         for path, _mask, name in self.ino.read():
             if path in self.session_dirs:
                 if name.endswith(".json"):
                     self.load_session_file(os.path.join(path, name))
+            elif path in self.ag_presence_dirs:
+                if name.endswith(".lock"):
+                    ag_changed = True
+            elif path in self.ag_db_dirs and name.startswith("conversation_summaries.db"):
+                ag_changed = True
             elif name.endswith(".jsonl"):
                 self.on_transcript_change(os.path.join(path, name))
+        if ag_changed:
+            self.schedule_ag_sync()
+
+    # ---------- reply-complete notifications ----------
+    @staticmethod
+    def _last_text_event(tr: Transcript | AgTranscript | None) -> dict | None:
+        if tr is None:
+            return None
+        for e in reversed(tr.events):
+            if e.get("k") == "text" and str(e.get("text") or "").strip():
+                return e
+        return None
+
+    def _init_notify_state(self, key: str, meta: dict, tr: Transcript | AgTranscript | None) -> None:
+        old = self.notify_state.get(key)
+        if old and old.get("timer"):
+            old["timer"].cancel()
+        last = self._last_text_event(tr)
+        self.notify_state[key] = {
+            "status": meta.get("status"),
+            "last_seq": last["seq"] if last else -1,
+            "timer": None,
+        }
+
+    def _emit_notify(self, key: str, meta: dict, ev: dict) -> None:
+        st = self.notify_state.get(key)
+        if st is None or ev["seq"] <= st["last_seq"]:
+            return
+        if st.get("timer"):
+            st["timer"].cancel()
+            st["timer"] = None
+        st["last_seq"] = ev["seq"]
+        preview = " ".join(str(ev.get("text") or "").split())[:200]
+        title = (meta.get("displayTitle") or meta.get("title") or meta.get("name")
+                 or os.path.basename((meta.get("cwd") or "").rstrip("/")) or "Session")
+        self.post({
+            "t": "notify",
+            "key": key,
+            "sid": meta.get("sid"),
+            "title": str(title)[:200],
+            "account": str(meta.get("account") or "")[:100],
+            "cwd": str(meta.get("cwd") or ""),
+            "preview": preview,
+            "ts": int(time.time() * 1000),
+        })
+
+    def _schedule_notify_settle(self, key: str) -> None:
+        st = self.notify_state.get(key)
+        if st is None or self.loop is None:
+            return
+        if st.get("timer"):
+            st["timer"].cancel()
+        st["timer"] = self.loop.call_later(NOTIFY_SETTLE_SEC, self._fire_settled_notify, key)
+
+    def _fire_settled_notify(self, key: str) -> None:
+        st = self.notify_state.get(key)
+        if st is None:
+            return
+        st["timer"] = None
+        meta = self.sessions.get(key)
+        if meta is None or meta.get("status") == "busy":
+            return
+        tr = self.transcripts.get(meta.get("path"))
+        if tr is None or not tr.events or tr.events[-1].get("k") == "tool":
+            return
+        last = self._last_text_event(tr)
+        if last and last["seq"] > st["last_seq"]:
+            self._emit_notify(key, meta, last)
+
+    def _handle_status_change(self, meta: dict, old_status: str | None, tr: Transcript | AgTranscript | None) -> None:
+        key = meta["key"]
+        st = self.notify_state.get(key)
+        if st is None:
+            self._init_notify_state(key, meta, tr)
+            return
+        new_status = meta.get("status")
+        st["status"] = new_status
+        if new_status == "busy":
+            if st.get("timer"):
+                st["timer"].cancel()
+                st["timer"] = None
+            return
+        if old_status == "busy" and new_status == "idle":
+            if tr is not None and meta.get("path"):
+                self.on_transcript_change(meta["path"])
+            last = self._last_text_event(tr)
+            if last and last["seq"] > st["last_seq"]:
+                self._emit_notify(key, meta, last)
+
+    def _on_live_events(self, meta: dict, tr: Transcript | AgTranscript, new_events: list[dict]) -> None:
+        key = meta["key"]
+        st = self.notify_state.get(key)
+        if st is None:
+            self._init_notify_state(key, meta, tr)
+            return
+        if any(e.get("k") == "tool" for e in new_events):
+            if st.get("timer"):
+                st["timer"].cancel()
+                st["timer"] = None
+        if meta.get("status") != "busy" and any(e.get("k") == "text" for e in new_events):
+            last = self._last_text_event(tr)
+            if last and last["seq"] > st["last_seq"]:
+                self._schedule_notify_settle(key)
 
     # ---------- sub-agents ----------
     def subagent_list(self, meta: dict) -> list[dict]:
         if meta.get("agent") == "codex":
             return self.codex_subagents.scan(meta["pid"], meta["sid"])
+        if meta.get("kind") == "antigravity":
+            return self.ag_subagents.scan(meta["cfgDir"], meta.get("sid"))
         p = meta.get("path")
         if not p or not meta.get("sid"):
             return []
@@ -378,6 +628,14 @@ class Agent:
         if meta.get("agent") == "codex":
             tr = self.transcripts.get(meta.get("path"))
             return tr.usage() if isinstance(tr, codex.CodexTranscript) else None
+        if meta.get("kind") == "antigravity":
+            tr = self.transcripts.get(meta.get("path"))
+            model = getattr(tr, "latest_model", None) if tr else None
+            ctx_tokens = getattr(tr, "latest_context_tokens", None) if tr else None
+            if not (self.cfg.usage_dir or self.cfg.antigravity_quota_file or ctx_tokens is not None):
+                return None
+            return self.usage.for_session(meta.get("sid"), meta["cfgDir"], agent_kind="antigravity",
+                                          model=model, context_tokens=ctx_tokens)
         return self.usage.for_session(meta.get("sid"), meta["cfgDir"]) if self.cfg.usage_dir else None
 
     # ---------- relay ----------
@@ -505,10 +763,11 @@ class Agent:
 
     async def check_target(self, meta: dict) -> None:
         """Revalidate a terminal target immediately before mutating it."""
-        if procs.proc_start(meta["pid"]) != meta.get("procStart"):
+        pr = self.proc_root if meta.get("agent") in ("antigravity", "codex") else "/proc"
+        if procs.proc_start(meta["pid"], proc_root=pr) != meta.get("procStart"):
             raise RuntimeError("The session is no longer running.")
         if meta.get("agent") == "codex":
-            current = await asyncio.to_thread(codex.discover, self.cfg.codex_dirs)
+            current = await asyncio.to_thread(codex.discover, self.cfg.codex_dirs, proc_root=self.proc_root)
             if not any(m["pid"] == meta["pid"] and m["sid"] == meta["sid"] and not m["ambiguous"]
                        for m in current):
                 raise RuntimeError("The active Codex terminal changed; refresh the session before continuing.")
@@ -612,7 +871,6 @@ class Agent:
         if resume:
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", resume):
                 raise ValueError("Invalid resume session ID.")
-            # Commands are trusted configuration; the ID remains strictly alphanumeric.
             if "codex" not in (launch.name + " " + launch.command).lower() and launch.command.strip() != "cx":
                 raise ValueError("Resume from this form currently supports Codex launch commands.")
             launch = replace(launch, command=launch.command + " resume " + resume)
@@ -709,6 +967,9 @@ class Agent:
                     continue
                 if isinstance(rec, dict):
                     add(rec.get("project"))
+        for d in self.antigravity_dirs():
+            for p in antigravity.recent_workspaces(d, limit=20):
+                add(p)
         for root in self.cfg.dir_root_paths:
             try:
                 entries = sorted(os.scandir(root), key=lambda e: e.name)
@@ -778,15 +1039,63 @@ class Agent:
             n += 1
             self.sweep()
             self.scan_codex()
+            if self.cfg.antigravity_dirs:
+                self.scan_antigravity()
             if n % (RESCAN_SEC // SWEEP_SEC) == 0:
                 self.scan_all()
+
+    def refresh_titles(self) -> None:
+        for meta in self.sessions.values():
+            tr = self.transcripts.get(meta.get("path"))
+            self.refresh_meta(meta, tr)
+        self.mark_list_dirty()
+
+    def title_screens(self, snapshots):
+        for meta, events in snapshots:
+            target = self.tmux.pane(meta["pid"])
+            if target:
+                screen = self.tmux.capture(target[0], target[1])
+                if screen:
+                    events.append({"k": "terminal", "text": screen})
+        return snapshots
+
+    async def titles_loop(self) -> None:
+        if not self.cfg.title_command and not self.cfg.tab_titles_command:
+            return
+        while True:
+            snapshots = [(dict(m), list(self.transcripts[m["path"]].events)
+                          if m.get("path") in self.transcripts else []) for m in self.sessions.values()]
+            if self.cfg.tab_titles_command:
+                try:
+                    await asyncio.to_thread(self.titles.read_tabs, self.cfg.tab_titles_command, snapshots)
+                    snapshots = await asyncio.to_thread(self.title_screens, snapshots)
+                    self.titles.bind(snapshots)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    log.warning("Could not refresh terminal tab labels")
+            self.refresh_titles()
+            for meta, events in snapshots:
+                sid = self.titles.identity(meta)
+                if time.monotonic() < self.titles.retry_at.get(sid, 0):
+                    continue
+                try:
+                    await asyncio.to_thread(self.titles.generate, self.cfg.title_command, meta, events, meta.get("title"))
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    self.titles.retry_at[sid] = time.monotonic() + 300
+                    log.warning("Could not generate a short session title")
+                self.refresh_titles()
+            try:
+                await asyncio.to_thread(self.titles.save)
+            except OSError:
+                log.warning("Could not save session title cache")
+            await asyncio.sleep(20)
 
     def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.loop.add_reader(self.ino.fd, self.on_inotify)
         self.scan_all()
-        log.info("%d live sessions in %s", len(self.sessions), ", ".join(self.claude_dirs()) or "(no Claude dirs)")
+        dirs = self.claude_dirs() + self.antigravity_dirs()
+        log.info("%d live sessions in %s", len(self.sessions), ", ".join(dirs) or "(no config dirs)")
 
     async def main(self, url: str) -> None:
         self.start()
-        await asyncio.gather(self.run_ws(url), self.periodic(), self.agents_loop())
+        await asyncio.gather(self.run_ws(url), self.periodic(), self.agents_loop(), self.titles_loop())

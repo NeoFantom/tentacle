@@ -5,10 +5,10 @@ import os
 import re
 
 
-def proc_start(pid: int) -> str | None:
+def proc_start(pid: int, proc_root: str = "/proc") -> str | None:
     """Field 22 of /proc/<pid>/stat (start time in clock ticks); identifies a process across pid reuse."""
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"{proc_root}/{pid}/stat") as f:
             s = f.read()
         fields = s[s.rindex(")") + 2:].split()
         return None if fields[0] == "Z" else fields[19]
@@ -16,17 +16,24 @@ def proc_start(pid: int) -> str | None:
         return None
 
 
-def session_tty(pid: int) -> str | None:
+def proc_cwd(pid: int, proc_root: str = "/proc") -> str | None:
     try:
-        t = os.readlink(f"/proc/{pid}/fd/0")
+        return os.readlink(f"{proc_root}/{pid}/cwd")
+    except OSError:
+        return None
+
+
+def session_tty(pid: int, proc_root: str = "/proc") -> str | None:
+    try:
+        t = os.readlink(f"{proc_root}/{pid}/fd/0")
     except OSError:
         return None
     return t if t.startswith("/dev/pts/") else None
 
 
-def environ(pid: int) -> dict[str, str]:
+def environ(pid: int, proc_root: str = "/proc") -> dict[str, str]:
     try:
-        with open(f"/proc/{pid}/environ", "rb") as f:
+        with open(f"{proc_root}/{pid}/environ", "rb") as f:
             raw = f.read()
     except OSError:
         return {}

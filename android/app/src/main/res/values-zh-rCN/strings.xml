@@ -187,6 +187,21 @@
     <string name="console_file_unavailable">没有可用于选择此文件的应用。</string>
     <string name="console_browser_unavailable">没有可用于打开此链接的浏览器。</string>
     <string name="console_open_error">无法打开控制台。</string>
+    <string name="console_notify_title">对话回复提醒</string>
+    <string name="console_notify_summary">当控制台里的 AI 会话完成回复时弹出系统通知。需保持文件服务在后台运行，且已登录控制台。</string>
+    <string name="console_notify_status_line">后台回复提醒：%1$s</string>
+    <string name="console_notify_status_no_url">请先设置控制台地址</string>
+    <string name="console_notify_status_off">已关闭</string>
+    <string name="console_notify_status_needs_service">请启动文件服务以在后台接收提醒</string>
+    <string name="console_notify_status_needs_login">请先打开控制台并登录</string>
+    <string name="console_notify_status_connecting">正在连接…</string>
+    <string name="console_notify_status_connected">正在后台监听</string>
+    <string name="console_notify_status_reconnecting">正在重新连接…</string>
+    <string name="console_reply_channel">控制台对话回复</string>
+    <string name="console_reply_channel_desc">当控制台里的 AI 会话完成回复时发送高优先级通知。</string>
+    <string name="console_reply_fallback">回复已完成</string>
+    <string name="console_reply_group_title">控制台对话回复</string>
+    <string name="console_reply_group_text">%1$d 个会话有新回复</string>
 
     <!-- Settings -->
     <string name="settings">设置</string>

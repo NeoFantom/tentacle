@@ -167,7 +167,9 @@ class Relay:
 
     @staticmethod
     def _same_origin(headers) -> bool:
-        origin = headers.get("Origin") or ""
+        origin = headers.get("Origin")
+        if origin is None:
+            return True   # non-browser native client (browsers always send Origin on WebSocket upgrades)
         hosts = {h.strip().lower() for h in (headers.get("Host"), headers.get("X-Forwarded-Host")) if h}
         try:
             netloc = urlsplit(origin).netloc.lower()
@@ -553,6 +555,21 @@ class Relay:
             if t == "agents":
                 body["now"] = msg.get("now")
             self._broadcast(body, lambda b: key in b.subs)
+        elif t == "notify":
+            ts = msg.get("ts")
+            body = {
+                "t": "notify",
+                "key": key_out(mid, msg.get("key")),
+                "machine": mid,
+                "machineName": m.name,
+                "sid": msg.get("sid"),
+                "title": str(msg.get("title") or "")[:200],
+                "account": str(msg.get("account") or "")[:100],
+                "cwd": str(msg.get("cwd") or "")[:1000],
+                "preview": str(msg.get("preview") or "")[:200],
+                "ts": ts if isinstance(ts, int) and not isinstance(ts, bool) else _now_ms(),
+            }
+            self._broadcast(body)
         elif t == "reply":
             p = self.pending.get(str(msg.get("id")))
             if p and p[3] == mid:

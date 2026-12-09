@@ -176,6 +176,11 @@ class Settings(context: Context) {
         get() = prefs.getString("console_url", "")!!
         set(value) { prefs.edit().putString("console_url", value).apply() }
 
+    /** Background console reply notifications (on by default when the console is configured). */
+    var consoleNotifyEnabled: Boolean
+        get() = prefs.getBoolean("console_notify_enabled", true)
+        set(value) { prefs.edit().putBoolean("console_notify_enabled", value).apply() }
+
     var updateSource: String
         get() = prefs.getString("update_source", null)
             ?: bundledUpdateRepo.takeIf { it.isNotEmpty() }

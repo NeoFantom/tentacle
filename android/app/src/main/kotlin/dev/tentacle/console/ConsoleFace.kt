@@ -37,9 +37,11 @@ import android.widget.Toast
 import dev.tentacle.BuildConfig
 import dev.tentacle.DeviceEnvironment
 import dev.tentacle.R
+import dev.tentacle.ServerService
 import dev.tentacle.ServerStatus
 import dev.tentacle.Settings
 import dev.tentacle.core.ConsoleBridgePolicy
+import dev.tentacle.core.ConsoleCookie
 import dev.tentacle.core.ConsoleUrl
 import dev.tentacle.core.PhoneStatus
 import dev.tentacle.notify.PhoneNotifications
@@ -55,6 +57,7 @@ class ConsoleFace(
     private val openPhone: (String) -> Unit,
     private val historyChanged: () -> Unit,
     private val addressChanged: () -> Unit,
+    initialSessionKey: String? = null,
 ) {
     private val settings = Settings(activity)
     val view = FrameLayout(activity)
@@ -84,10 +87,13 @@ class ConsoleFace(
     private var resumed = false
     private var bridgeInstalled = false
     private var lastPhoneStatus = ""
+    private var lastSyncedTcs: String? = null
+    private val cookieSyncTask = Runnable { syncCookieWithService(force = true) }
     @Volatile var active = false
         set(value) {
             if (field == value) return
             field = value
+            updateForegroundSession()
             webView?.let { it.post { claimLeftEdge(it) } }
         }
     private val subscriptions = mutableListOf<AutoCloseable>()
@@ -121,16 +127,22 @@ class ConsoleFace(
         view.addView(placeholder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // Attached and visible from startup, including while the phone covers this face.
         ensureWebView()
+        val initialSessionUrl = initialSessionKey?.let { key ->
+            ConsoleReplyNotifications.cancel(activity, key)
+            ConsoleUrl.sessionUrl(configuredUrl, key)
+        }
         val sameAddress = savedInstanceState?.getString("configured_url") == configuredUrl
-        val restored = if (sameAddress && configuredUrl.isNotEmpty()) {
+        val restored = if (initialSessionUrl == null && sameAddress && configuredUrl.isNotEmpty()) {
             ensureWebView()
             savedInstanceState?.getBundle("web_state")?.let { webView?.restoreState(it) } != null
         } else false
-        pageUrl = if (sameAddress) savedInstanceState?.getString("page_url") ?: configuredUrl else configuredUrl
+        pageUrl = initialSessionUrl
+            ?: if (sameAddress) savedInstanceState?.getString("page_url") ?: configuredUrl else configuredUrl
         if (restored) currentMainFrameUrl = webView?.url.orEmpty()
         when {
-            configuredUrl.isEmpty() || sameAddress && savedInstanceState?.getString("screen") == FORM ->
+            configuredUrl.isEmpty() || (initialSessionUrl == null && sameAddress && savedInstanceState?.getString("screen") == FORM) ->
                 showAddressForm(savedInstanceState?.getString("address_draft") ?: configuredUrl)
+            initialSessionUrl != null -> loadPage(initialSessionUrl)
             sameAddress && savedInstanceState?.getString("screen") == ERROR ->
                 showError(savedInstanceState.getString("error_description").orEmpty())
             restored -> showPage()
@@ -200,9 +212,22 @@ class ConsoleFace(
             @Deprecated("Used by WebView providers on older Android versions")
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = routeNavigation(url)
 
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val reqUrl = request.url.toString()
+                val path = request.url.path.orEmpty()
+                if (ConsoleUrl.sameOrigin(configuredUrl, reqUrl) &&
+                    (path.endsWith("/api/login") || path.endsWith("/api/logout"))
+                ) {
+                    view.postDelayed(cookieSyncTask, LOGIN_COOKIE_SYNC_DELAY_MS)
+                    view.postDelayed(cookieSyncTask, LOGIN_COOKIE_SYNC_RETRY_MS)
+                }
+                return null
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 currentMainFrameUrl = url
                 if (ConsoleUrl.sameOrigin(configuredUrl, url)) pageUrl = url
+                updateForegroundSession()
                 if (screen == PAGE) showLoading()
                 scheduleStatusRefresh()
             }
@@ -210,6 +235,7 @@ class ConsoleFace(
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 currentMainFrameUrl = url
                 if (ConsoleUrl.sameOrigin(configuredUrl, url)) pageUrl = url
+                updateForegroundSession()
                 historyChanged()
                 scheduleStatusRefresh()
             }
@@ -231,6 +257,7 @@ class ConsoleFace(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (ConsoleUrl.sameOrigin(configuredUrl, url)) currentMainFrameUrl = url
                 if (screen == PAGE && url == pageUrl) {
                     finished = true
                     revealPage()
@@ -239,6 +266,8 @@ class ConsoleFace(
                     view.clearHistory()
                     resetHistory = false
                 }
+                updateForegroundSession()
+                syncCookieWithService()
                 historyChanged()
                 refreshPhoneStatus(force = true)
                 scheduleStatusRefresh()
@@ -402,6 +431,7 @@ class ConsoleFace(
         if (screen != PAGE) return
         screen = ERROR
         currentMainFrameUrl = ""
+        updateForegroundSession()
         historyChanged()
         errorDescription = description
         webView?.stopLoading()
@@ -418,6 +448,7 @@ class ConsoleFace(
     private fun showAddressForm(draft: String) {
         screen = FORM
         currentMainFrameUrl = ""
+        updateForegroundSession()
         historyChanged()
         webView?.stopLoading()
         webView?.removeCallbacks(statusRefresh)
@@ -453,6 +484,7 @@ class ConsoleFace(
                 input.clearFocus()
                 resetHistory = true
                 addressChanged()
+                ServerService.refreshConsoleNotify(activity)
                 loadPage(normalized)
             }
         }
@@ -570,13 +602,53 @@ class ConsoleFace(
         addressField?.let { outState.putString("address_draft", it.text.toString()) }
     }
 
+    fun openSession(key: String) {
+        ConsoleReplyNotifications.cancel(activity, key)
+        syncAddress()
+        val target = ConsoleUrl.sessionUrl(configuredUrl, key) ?: return
+        if (screen == PAGE && finished && ConsoleBridgePolicy.allowed(configuredUrl, currentMainFrameUrl)) {
+            if (currentMainFrameUrl == target) {
+                updateForegroundSession()
+                return
+            }
+            pageUrl = target
+            currentMainFrameUrl = target
+            updateForegroundSession()
+            // Same-document hash change triggers the console's hashchange handler without reloading.
+            webView?.loadUrl(target)
+        } else {
+            loadPage(target)
+        }
+    }
+
+    private fun updateForegroundSession() {
+        val viewing = ConsoleForegroundState.update(active && screen == PAGE, configuredUrl, currentMainFrameUrl)
+        if (viewing != null) ConsoleReplyNotifications.cancel(activity, viewing)
+    }
+
+    private fun syncCookieWithService(force: Boolean = false) {
+        val url = configuredUrl
+        if (url.isEmpty()) return
+        val cookies = CookieManager.getInstance()
+        cookies.flush()
+        val tcs = ConsoleCookie.extractTcs(cookies.getCookie(url))
+        if (force || tcs != lastSyncedTcs) {
+            lastSyncedTcs = tcs
+            ServerService.refreshConsoleNotify(activity)
+        }
+    }
+
     fun resume() {
         if (resumed) {
             syncAddress()
+            updateForegroundSession()
+            syncCookieWithService()
             return
         }
         resumed = true
         syncAddress()
+        updateForegroundSession()
+        syncCookieWithService()
         webView?.onResume()
         historyChanged()
         val changed = { activity.runOnUiThread { refreshPhoneStatus() }; Unit }
@@ -590,16 +662,20 @@ class ConsoleFace(
 
     fun pause() {
         resumed = false
+        ConsoleForegroundState.clear()
         historyChanged()
         subscriptions.forEach(AutoCloseable::close)
         subscriptions.clear()
         webView?.removeCallbacks(statusRefresh)
+        webView?.removeCallbacks(cookieSyncTask)
         CookieManager.getInstance().flush()
+        syncCookieWithService()
         webView?.onPause()
     }
 
     fun destroy() {
         resumed = false
+        ConsoleForegroundState.clear()
         subscriptions.forEach(AutoCloseable::close)
         subscriptions.clear()
         disposeWebView()
@@ -612,6 +688,7 @@ class ConsoleFace(
         completeFileChooser(null)
         webView?.let {
             it.removeCallbacks(statusRefresh)
+            it.removeCallbacks(cookieSyncTask)
             view.removeView(it)
             it.stopLoading()
             it.destroy()
@@ -619,6 +696,7 @@ class ConsoleFace(
         webView = null
         bridgeInstalled = false
         currentMainFrameUrl = ""
+        ConsoleForegroundState.clear()
     }
 
     fun syncAddress() {
@@ -668,6 +746,8 @@ class ConsoleFace(
     companion object {
         const val FILE_REQUEST = 5_401
         private const val STATUS_REFRESH_MS = 5_000L
+        private const val LOGIN_COOKIE_SYNC_DELAY_MS = 800L
+        private const val LOGIN_COOKIE_SYNC_RETRY_MS = 2_500L
         private const val EDGE_BAND_DP = 200
         private const val PAGE = "page"
         private const val FORM = "form"

@@ -264,7 +264,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :root[data-theme="dark"] { --u-ok: #afd7af; --u-mid: #ffd7af; --u-high: #ff87af; }
 /* Like the status line, shrink step by step until the line fits: shorter bars, then no reset times. */
 .usage.fit1 .u-bar { width: 24px; } .usage.fit2 { gap: 9px; } .usage.fit2 .u-reset { display: none; }
-.usage.fit3 .u-bar { width: 16px; }
+.usage.fit3 { gap: 6px; } .usage.fit3 .u-bar { width: 16px; }
 .new-pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 110px; border: 0; border-radius: 16px; background: var(--accent); color: #fff; padding: 6px 14px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
 
 /* Let grid and flex children shrink; wide content scrolls inside its own block. */

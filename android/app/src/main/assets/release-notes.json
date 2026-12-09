@@ -1,6 +1,19 @@
 {
   "notes": [
     {
+      "version": "0.17.0",
+      "en": [
+        "AI Console now supports Antigravity sessions alongside Claude Code and Codex, showing context remaining and 5-hour/7-day quota windows.",
+        "Tentacle notifies you in the background when any console session finishes replying, and tapping the notification opens straight into that session.",
+        "AI Console adds session short-title syncing and faster incremental rendering for long replies."
+      ],
+      "zh": [
+        "AI 控制台现已支持 Antigravity 会话（与 Claude Code、Codex 同屏管理），支持显示上下文剩余量以及 5 小时 / 7 天额度窗口。",
+        "任意控制台会话完成回复时，阿米巴触手可在后台弹出高优先级通知（支持转发到小米手环/手表），点击直达对应会话。",
+        "AI 控制台新增短标题同步与长回复增量渲染优化。"
+      ]
+    },
+    {
       "version": "0.16.0",
       "en": [
         "AI Console now supports Codex alongside Claude Code, so you can use your computer's Codex sessions from your phone.",

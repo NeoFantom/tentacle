@@ -32,6 +32,68 @@ object ConsoleUrl {
             effectivePort(left) == effectivePort(right)
     }
 
+    /** Derives the relay WebSocket endpoint (`wss://...<base>ws` or `ws://...<base>ws`). */
+    fun webSocketUrl(consoleUrl: String): String? {
+        val uri = parseWebUri(consoleUrl) ?: return null
+        val wsScheme = if (uri.scheme.equals("https", ignoreCase = true)) "wss" else "ws"
+        val authority = authorityWithoutDefaultPort(uri)
+        val basePath = consoleBasePath(uri)
+        return "$wsScheme://$authority${basePath}ws"
+    }
+
+    /** Returns `scheme://host[:port]` (omitting default ports 80/443) for the HTTP Origin header. */
+    fun origin(consoleUrl: String): String? {
+        val uri = parseWebUri(consoleUrl) ?: return null
+        val scheme = uri.scheme.lowercase()
+        return "$scheme://${authorityWithoutDefaultPort(uri)}"
+    }
+
+    /** Builds the console page URL targeting a specific session (`<base>#s/<key>`). */
+    fun sessionUrl(consoleUrl: String, key: String): String? {
+        val uri = parseWebUri(consoleUrl) ?: return null
+        if (!isValidSessionKey(key)) return null
+        val scheme = uri.scheme.lowercase()
+        val authority = authorityWithoutDefaultPort(uri)
+        val basePath = consoleBasePath(uri)
+        return "$scheme://$authority$basePath#s/$key"
+    }
+
+    /** Extracts the active session key from a same-origin console URL (`#s/<key>`), if present. */
+    fun sessionKeyFromUrl(configuredUrl: String, currentUrl: String): String? {
+        if (!sameOrigin(configuredUrl, currentUrl)) return null
+        val uri = parseWebUri(currentUrl) ?: return null
+        val fragment = uri.rawFragment ?: return null
+        if (!fragment.startsWith("s/")) return null
+        val key = fragment.substring(2)
+        return key.takeIf { isValidSessionKey(it) }
+    }
+
+    /** Checks that a session key is safe to embed in a `#s/<key>` URL fragment. */
+    fun isValidSessionKey(key: String): Boolean {
+        if (key.isEmpty() || key.length > 200) return false
+        return key.all { ch ->
+            ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == ':' || ch == '-' || ch == '_' || ch == '.'
+        }
+    }
+
+    private fun authorityWithoutDefaultPort(uri: URI): String {
+        val host = uri.host
+        val isDefault = uri.port < 0 ||
+            (uri.scheme.equals("http", ignoreCase = true) && uri.port == 80) ||
+            (uri.scheme.equals("https", ignoreCase = true) && uri.port == 443)
+        return if (isDefault) host else "$host:${uri.port}"
+    }
+
+    private fun consoleBasePath(uri: URI): String {
+        val raw = uri.rawPath.orEmpty()
+        val normalized = if (raw.endsWith("/index.html")) raw.removeSuffix("index.html") else raw
+        return when {
+            normalized.isEmpty() -> "/"
+            normalized.endsWith('/') -> normalized
+            else -> "$normalized/"
+        }
+    }
+
     private fun parseWebUri(value: String): URI? {
         val uri = try {
             URI(value)

@@ -283,6 +283,15 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(websockets.InvalidStatus):      # cross-site page
             await connect(f"ws://127.0.0.1:{self.port}/console/ws",
                           additional_headers={"Cookie": cookie, "Origin": "https://evil.example.com"})
+        with self.assertRaises(websockets.InvalidStatus):      # sandboxed opaque origin
+            await connect(f"ws://127.0.0.1:{self.port}/console/ws",
+                          additional_headers={"Cookie": cookie, "Origin": "null"})
+        # Native client with valid session cookie and no Origin header is allowed.
+        native = await connect(f"ws://127.0.0.1:{self.port}/console/ws",
+                               additional_headers={"Cookie": cookie})
+        self.addAsyncCleanup(native.close)
+        m = await self.next_msg(native, lambda m: m.get("t") == "agent")
+        self.assertTrue(m["online"])
         with self.assertRaises(websockets.InvalidStatus):
             await connect(f"ws://127.0.0.1:{self.port}/console/agent",
                           additional_headers={"Authorization": "Bearer wrong"})
@@ -432,6 +441,190 @@ class ConsoleLiveTests(unittest.IsolatedAsyncioTestCase):
         await ws.send(json.dumps({"t": "req", "op": "dirs", "rid": 9}))
         r = await self.next_msg(ws, lambda m: m.get("t") == "reply")
         self.assertEqual((r["ok"], r["transient"]), (False, True))
+
+    async def test_reply_complete_notify_broadcast(self):
+        # Historical assistant reply already on disk at startup must not trigger notify.
+        cookie = await self.login()
+        ws_sub = await self.browser(cookie)
+        # Native listener (no Origin header, unsubscribed from sessions) also receives notify frames.
+        ws_native = await connect(f"ws://127.0.0.1:{self.port}/console/ws",
+                                  additional_headers={"Cookie": cookie})
+        self.addAsyncCleanup(ws_native.close)
+        key = f"test-box:{self.child.pid}"
+        await self.next_msg(ws_sub, lambda m: m.get("t") == "sessions" and any(s["key"] == key for s in m["list"]))
+        await self.next_msg(ws_native, lambda m: m.get("t") == "sessions" and any(s["key"] == key for s in m["list"]))
+        sess_file = self.claude_dir / "sessions" / f"{self.child.pid}.json"
+        info = json.loads(sess_file.read_text())
+        # Flip to busy and write intermediate text + tool call: must NOT notify yet.
+        info["status"] = "busy"
+        sess_file.write_text(json.dumps(info))
+        await self.next_msg(ws_sub, lambda m: m.get("t") == "sessions" and m["list"][0]["status"] == "busy")
+        with self.transcript.open("a") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:02Z",
+                                "message": {"content": [{"type": "text", "text": "Checking..."},
+                                                        {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/a"}}]}}) + "\n")
+        await asyncio.sleep(0.3)
+        # Write final reply and transition busy -> idle: notify broadcasts to all clients.
+        with self.transcript.open("a") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:05Z",
+                                "message": {"content": [{"type": "text", "text": "All tests pass!\nDetails here."}]}}) + "\n")
+        info["status"] = "idle"
+        sess_file.write_text(json.dumps(info))
+        n1 = await self.next_msg(ws_sub, lambda m: m.get("t") == "notify")
+        n2 = await self.next_msg(ws_native, lambda m: m.get("t") == "notify")
+        for n in (n1, n2):
+            self.assertEqual(n["key"], key)
+            self.assertEqual((n["machine"], n["machineName"]), ("test-box", "Test box"))
+            self.assertEqual((n["sid"], n["account"], n["cwd"]), (self.sid, "claude-test", self.cwd))
+            self.assertEqual(n["preview"], "All tests pass! Details here.")
+            self.assertIsInstance(n["ts"], int)
+        # Relay also forwards notify from a second agent with its own machine prefix.
+        other = await self.fake_agent({"name": "Other PC", "machine": "other-pc"}, [])
+        await self.next_msg(ws_native, lambda m: m.get("t") == "agent" and len(m["machines"]) == 2)
+        await other.send(json.dumps({
+            "t": "notify", "key": "99", "sid": "s-99", "title": "Fix bug", "account": "agy",
+            "cwd": "/repo", "preview": "Done!", "ts": 1700000000000,
+        }))
+        n3 = await self.next_msg(ws_native, lambda m: m.get("t") == "notify" and m.get("machine") == "other-pc")
+        self.assertEqual((n3["key"], n3["machineName"], n3["title"], n3["preview"]),
+                         ("other-pc:99", "Other PC", "Fix bug", "Done!"))
+
+    async def test_antigravity_session_end_to_end(self):
+        import sqlite3
+        from tentacle.console.agent import Agent
+        ag_dir = self.root / "ag-cli"
+        presence = ag_dir / "presence"
+        presence.mkdir(parents=True)
+        ag_sid = "aaaa2222-3333-4444-5555-666677778888"
+        sub_sid = "bbbb2222-3333-4444-5555-666677778888"
+        lock = presence / f"{ag_sid}.lock"
+        lock.write_text("")
+        tr_dir = ag_dir / "brain" / ag_sid / ".system_generated" / "logs"
+        tr_dir.mkdir(parents=True)
+        ag_tr = tr_dir / "transcript.jsonl"
+        ag_tr.write_text(
+            json.dumps({"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-09T08:00:00Z",
+                        "content": "<USER_REQUEST>\nInspect repo\n</USER_REQUEST>"}) + "\n"
+            + json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-09T08:00:02Z",
+                          "model": "gemini-4-neon-high", "input_tokens": 10000, "cache_read_tokens": 138800,
+                          "content": "Initial findings."}) + "\n"
+        )
+        db = ag_dir / "conversation_summaries.db"
+        conn = sqlite3.connect(str(db))
+        conn.execute("""
+            CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY,
+                title text NOT NULL DEFAULT "",
+                preview text NOT NULL DEFAULT "",
+                step_count integer NOT NULL DEFAULT 0,
+                last_modified_time datetime NOT NULL DEFAULT "",
+                workspace_uris text NOT NULL DEFAULT "[]",
+                status text NOT NULL DEFAULT "",
+                source text NOT NULL DEFAULT "",
+                project_id text NOT NULL DEFAULT "",
+                agent_name text NOT NULL DEFAULT "",
+                parent_conversation_id text NOT NULL DEFAULT "",
+                nesting_depth integer NOT NULL DEFAULT 0,
+                not_fully_idle numeric NOT NULL DEFAULT 0,
+                killed numeric NOT NULL DEFAULT 0,
+                last_user_input_time datetime NOT NULL DEFAULT ""
+            )
+        """)
+        conn.execute(
+            "INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, "
+            "status, not_fully_idle, last_user_input_time) VALUES (?,?,?,?,?,?,?)",
+            (ag_sid, "Antigravity Task", "2026-12-09 08:00:05+00:00", json.dumps([f"file://{self.cwd}"]),
+             "CASCADE_RUN_STATUS_RUNNING", 1, "2026-12-09 08:00:00+00:00"),
+        )
+        conn.execute(
+            "INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, "
+            "status, agent_name, parent_conversation_id, nesting_depth, not_fully_idle, killed, last_user_input_time) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (sub_sid, "Sub worker", "Scanning files", "2026-12-09 08:00:04+00:00", "[]",
+             "CASCADE_RUN_STATUS_RUNNING", "research", ag_sid, 1, 1, 0, "2026-12-09 08:00:01+00:00"),
+        )
+        conn.commit()
+        conn.close()
+        # Fake /proc tree for a second agent dedicated to Antigravity.
+        proc = self.root / "fakeproc"
+        ag_pid = 424242
+        (proc / str(ag_pid) / "fd").mkdir(parents=True)
+        (proc / str(ag_pid) / "comm").write_text("agy\n")
+        (proc / str(ag_pid) / "cmdline").write_bytes(b"agy\0")
+        (proc / str(ag_pid) / "stat").write_text(f"{ag_pid} (agy) S " + " ".join(["0"] * 18) + " 99901 0\n")
+        os.symlink(self.cwd, str(proc / str(ag_pid) / "cwd"))
+        os.symlink(str(lock), str(proc / str(ag_pid) / "fd" / "9"))
+        qfile = self.root / "ag-quota.json"
+        qfile.write_text(json.dumps({
+            "v": 1, "fetched_at": int(time.time()),
+            "buckets": {
+                "gemini-5h": {"used_percentage": 16.6, "resets_at": int(time.time()) + 3600},
+                "gemini-weekly": {"used_percentage": 4.9, "resets_at": int(time.time()) + 86400},
+            },
+        }))
+        ag_cfg = config.ConsoleAgentConfig(
+            relay_url=self.base, claude_dirs=[], antigravity_dirs=[str(ag_dir)],
+            antigravity_dir_labels={str(ag_dir): "agy"}, antigravity_quota_file=str(qfile),
+            hold_s=0.1, display_name="AG Box", machine_id="ag-box",
+        )
+        ag_tmux = StubTmux()
+        ag_agent = Agent(ag_cfg, TOKEN, str(self.root / "uploads-ag"), tmux=ag_tmux,
+                         runtime_dir=str(self.root / "runtime-ag"), proc_root=str(proc))
+        ag_task = asyncio.ensure_future(ag_agent.main(f"ws://127.0.0.1:{self.port}/console/agent"))
+
+        async def stop_ag():
+            ag_task.cancel()
+            try:
+                await ag_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            ag_agent.ino.close()
+        self.addAsyncCleanup(stop_ag)
+
+        ws = await self.browser(await self.login())
+        ag_key = f"ag-box:{ag_pid}"
+        m = await self.next_msg(ws, lambda m: m.get("t") == "sessions" and any(s["key"] == ag_key for s in m["list"]))
+        s = next(x for x in m["list"] if x["key"] == ag_key)
+        self.assertEqual((s["kind"], s["account"], s["title"], s["status"], s["via"]),
+                         ("antigravity", "agy", "Antigravity Task", "busy", "tmux"))
+        self.assertEqual(s["lastPrompt"], "Inspect repo")
+
+        await ws.send(json.dumps({"t": "sub", "keys": [ag_key]}))
+        await ws.send(json.dumps({"t": "req", "op": "history", "rid": 10, "key": ag_key, "before": None, "turns": 8}))
+        r = await self.next_msg(ws, lambda m: m.get("t") == "reply" and m["rid"] == 10)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([e["k"] for e in r["data"]["events"]], ["prompt", "text"])
+        self.assertEqual(r["data"]["agents"][0]["description"], "Sub worker")
+        self.assertTrue(r["data"]["agents"][0]["running"])
+        u = r["data"]["usage"]
+        self.assertEqual(u["quotaGroup"], "gemini")
+        self.assertEqual([x["label"] for x in u["limits"]], ["5h", "7d"])
+        self.assertAlmostEqual(u["ctx"], 14.2, places=1)
+        self.assertAlmostEqual(u["ctxLeft"], 85.8, places=1)
+        self.assertEqual(u["ctxRemTokens"], 1048576 - 148800)
+
+        # Send message via tmux and reconcile on USER_INPUT append.
+        await ws.send(json.dumps({"t": "req", "op": "send", "rid": 11, "key": ag_key, "cid": "ag-c1", "text": "next step"}))
+        await self.next_msg(ws, lambda m: m.get("t") == "pending" and any(i["state"] == "sent" for i in m["items"]))
+        self.assertEqual(ag_tmux.sent, [(ag_pid, "next step")])
+        with ag_tr.open("a") as f:
+            f.write(json.dumps({"step_index": 2, "type": "USER_INPUT", "created_at": "2026-12-09T08:00:10Z",
+                                "content": "<USER_REQUEST>\nnext step\n</USER_REQUEST>"}) + "\n")
+        await self.next_msg(ws, lambda m: m.get("t") == "events" and m["key"] == ag_key and m["events"][0]["k"] == "prompt")
+        await self.next_msg(ws, lambda m: m.get("t") == "pending" and m["key"] == ag_key and m["items"][0].get("final"))
+
+        # Reply completes and SQLite transitions busy -> idle: emits notify!
+        with ag_tr.open("a") as f:
+            f.write(json.dumps({"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": "2026-12-09T08:00:12Z",
+                                "model": "gemini-4-neon-high", "content": "Finished the step."}) + "\n")
+        conn = sqlite3.connect(str(db))
+        conn.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0 "
+                     "WHERE conversation_id=?", (ag_sid,))
+        conn.commit()
+        conn.close()
+        n = await self.next_msg(ws, lambda m: m.get("t") == "notify" and m.get("key") == ag_key, timeout=8)
+        self.assertEqual((n["machine"], n["machineName"], n["account"], n["preview"]),
+                         ("ag-box", "AG Box", "agy", "Finished the step."))
 
 
 class AgentUrlTests(unittest.TestCase):

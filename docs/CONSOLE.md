@@ -96,6 +96,9 @@ pc/.venv/bin/pip install -e './pc[console]'     # adds `websockets`
    codex_dirs = ["~/.codex"]                  # Codex homes; no authentication files are read
    claude_dirs = ["~/.claude"]                  # every CLAUDE_CONFIG_DIR you use; globs allowed
    claude_dir_labels = { "~/.claude" = "main" } # optional names in the session list
+   antigravity_dirs = []                        # optional Antigravity CLI dirs, e.g. ["~/.gemini/antigravity-cli"]
+   antigravity_dir_labels = {}                  # optional names, e.g. { "~/.gemini/antigravity-cli" = "agy" }
+   antigravity_quota_file = ""                  # optional cached 4-bucket quota JSON fallback
    launch_shell = ["bash", "-ic"]
    dir_roots = ["~/projects"]
 
@@ -278,9 +281,21 @@ session:
 
 Limits belong to the account (`config_dir`), so the newest snapshot of any
 session of that account is used; context use comes from the session's own
-snapshot. Only these numbers are read and sent to the page. Without
-`usage_dir` (or before a snapshot exists) the line keeps its usual hint, and
-errors or "view only" notes still take the line when they apply.
+snapshot (shown in the footer as remaining context percentage, plus remaining
+tokens when the window size is known). Only these numbers are read and sent to
+the page. Without `usage_dir` (or before a snapshot exists) the line keeps its
+usual hint, and errors or "view only" notes still take the line when they apply.
+
+For **Antigravity (`agy`)** sessions, snapshots may also include
+`"agent": "antigravity"`, `"quota_group": "gemini" | "3p"`,
+`"quota_groups": {"gemini": {...}, "3p": {...}}`, and context fields
+`remaining_percentage`, `remaining_tokens` and `context_window_size`. The agent
+picks the 5-hour and weekly buckets matching each session's active model group
+(`gemini` vs third-party `3p`) so concurrent Gemini and Claude/GPT sessions do
+not mix quotas. When a session snapshot does not exist yet, 5-hour and weekly
+limits can fall back to `antigravity_quota_file` (a 4-bucket JSON cache with
+`fetched_at` and `buckets.{gemini,3p}-{5h,weekly}`), and context remaining can
+fall back to the live transcript's latest token counts and model window size.
 
 ## Background sessions and launch commands
 
@@ -410,6 +425,15 @@ are not shown. These files are Claude Code internals rather than a public
 interface; if a Claude Code update changes them, sessions may disappear from
 the list until the agent is updated.
 
+For each configured `antigravity_dirs` entry, the agent finds live `agy`
+processes via `/proc/<pid>/fd/*` locks pointing to
+`<ag_dir>/presence/<conversation_id>.lock`, reads session metadata and
+child sub-agents in read-only mode from `conversation_summaries.db`, and
+incrementally parses `brain/<conversation_id>/.system_generated/logs/transcript.jsonl`
+into the same compact event stream (stripping wrapper tags on prompts and
+skipping thinking blocks). Sessions started inside tmux support sending
+messages and exiting just like Claude Code sessions.
+
 ## Protocol (agent ↔ relay ↔ page)
 
 JSON text frames over WebSocket. Page → relay: `sub` (keys of sessions being
@@ -422,9 +446,47 @@ does not answer). Agent → relay: `hello` (`name`, the computer's display name;
 `machine`, its id; optional `os`: `wsl`, `linux`, `macos` or `windows`, from
 `platform.system()`, with Linux counted as WSL when `/proc/version` says
 "microsoft" or `WSL_DISTRO_NAME` is set), `sessions` (the full list, broadcast), `events`, `pending`,
-`agents` (sub-agent list with the computer's `now`) and `usage` (the usage
-bars; also in the first `history` reply), the last four only to pages viewing
-that session.
+`agents` (sub-agent list with the computer's `now`), `usage` (the usage
+bars; also in the first `history` reply), and `notify` (a lightweight
+reply-complete event broadcast to all authenticated `/ws` clients). The middle
+four (`events`, `pending`, `agents`, `usage`) go only to pages viewing that
+session.
+
+When a session finishes a reply (on `busy → idle`, or when a new reply text
+settles while idle; never for historical messages loaded at startup), the agent
+sends:
+
+```json
+{"t": "notify", "key": "<pid>", "sid": "<session id>", "title": "…",
+ "account": "…", "cwd": "…", "preview": "…", "ts": 1700000000000}
+```
+
+The relay prefixes `key` with `<machine id>:`, adds `machine` and `machineName`,
+and broadcasts the frame to every authenticated `/ws` client without persisting
+it. Older browsers ignore unknown `t: "notify"` frames.
+
+## Background reply notifications (Android)
+
+While Tentacle's foreground service (`ServerService`) is running on the phone, a
+console address is configured, **Settings → Console → Reply notifications** is
+enabled (on by default), and you are signed in to the Console, the app keeps a
+lightweight native WebSocket subscription to `<base>ws` using the WebView's
+`tcs` login cookie — even when the Console page is closed or the app is in the
+background.
+
+- Each completed reply posts a high-priority system notification on the
+  dedicated `console_replies` channel (vibration and default notification sound
+  enabled, separate from the low-priority file-service notification) so phones
+  and wearable companion apps can alert immediately.
+- Notifications are keyed by session (`<machine id>:<pid>`), updating in place
+  for newer replies in the same session and grouping automatically when several
+  sessions reply.
+- Tapping a notification opens Tentacle directly on the Console face at
+  `<console address>#s/<key>`.
+- Replies for the session you are currently viewing in the foreground Console
+  are suppressed to avoid duplicate alerts.
+- Reconnects use exponential backoff (2s to 60s) and pause on HTTP 401/403 until
+  you sign in again on the Console screen.
 
 Agents know only their own keys (the process id). The relay prefixes every key
 it passes to pages with `<machine id>:` (sessions, pushes, the `key` of a
@@ -447,8 +509,11 @@ tapping a heading folds or unfolds that computer's sessions, remembered per
 computer in the browser's `localStorage`.
 `force` (with `cid`) replies `{"how": "send-now" | "interrupt" | "idle"}`. HTTP: `GET <base>api/me`, `GET <base>api/login` with
 `X-Console-Password: base64(UTF-8 password)`, `GET <base>api/logout` with
-`X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie and an
-`Origin` matching the host) and `<base>agent` (`Authorization: Bearer <token>`).
+`X-Console-Logout: 1`; WebSocket endpoints `<base>ws` (login cookie; browsers
+must send an `Origin` matching the host, while authenticated native clients
+with a valid `Cookie: tcs=…` may omit `Origin` or send a same-origin `Origin`;
+any present mismatched `Origin` is rejected with 403) and `<base>agent`
+(`Authorization: Bearer <token>`).
 The agent protocol is the same as the one used by the private tool this module
 was ported from, so the agent also works with a relay of that tool.
 

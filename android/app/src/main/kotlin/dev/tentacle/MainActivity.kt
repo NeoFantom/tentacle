@@ -50,6 +50,8 @@ import dev.tentacle.core.RequestText
 import dev.tentacle.core.ServerInfo
 import dev.tentacle.core.ServerInfoParser
 import dev.tentacle.console.ConsoleFace
+import dev.tentacle.console.ConsoleNotifyStatus
+import dev.tentacle.console.ConsoleReplyNotifications
 import dev.tentacle.console.FaceDeck
 import dev.tentacle.console.FaceTopBar
 import dev.tentacle.console.consoleStartsInFront
@@ -208,6 +210,8 @@ class MainActivity : Activity() {
     private lateinit var updateSourceField: EditText
     private lateinit var consoleUrlText: TextView
     private lateinit var consoleUrlField: EditText
+    private lateinit var consoleNotifySwitch: Switch
+    private lateinit var consoleNotifyStatusText: TextView
     private var lastConsoleUrl = ""
 
     private var statusSubscription: AutoCloseable? = null
@@ -215,6 +219,7 @@ class MainActivity : Activity() {
     private var tailnetSubscription: AutoCloseable? = null
     private var updateSubscription: AutoCloseable? = null
     private var requestSubscription: AutoCloseable? = null
+    private var consoleNotifySubscription: AutoCloseable? = null
     private var openLoginWhenReady = false
     private var installRequested = false
     private var activityVisible = false
@@ -263,8 +268,10 @@ class MainActivity : Activity() {
         val pendingNotes = notesPending()
         returnToConsoleAfterNotes = savedInstanceState?.getBoolean("console_after_notes")
             ?: (pendingNotes && settings.consoleUrl.isNotEmpty())
-        ensureConsole(savedInstanceState?.getBundle("console_face"))
-        val requestedFace = debugFace(intent) ?: true.takeIf { debugConsolePending }
+        val requestedSessionKey = extractConsoleSessionKey(intent)
+        val openConsoleNotification = requestedSessionKey != null || isConsoleSessionIntent(intent)
+        ensureConsole(savedInstanceState?.getBundle("console_face"), initialSessionKey = requestedSessionKey)
+        val requestedFace = debugFace(intent) ?: true.takeIf { debugConsolePending || openConsoleNotification }
         val consoleFirst = consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart,
             savedInstanceState?.getBoolean("console_front"), requestedFace, pendingNotes)
         debugConsolePending = false
@@ -279,8 +286,10 @@ class MainActivity : Activity() {
         setIntent(intent)
         faces.stopFlip()
         val launcherStart = isLauncherIntent(intent)
+        val requestedSessionKey = extractConsoleSessionKey(intent)
+        val openConsoleNotification = requestedSessionKey != null || isConsoleSessionIntent(intent)
         val requestedFace = debugFace(intent)
-            ?: true.takeIf { BuildConfig.DEBUG && intent.getBooleanExtra("open_console", false) }
+            ?: true.takeIf { openConsoleNotification || (BuildConfig.DEBUG && intent.getBooleanExtra("open_console", false)) }
         // Native entry points must reveal the phone before processing dialogs or installation.
         if (!consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart, requestedConsole = requestedFace)) {
             faces.showConsole(false, animate = false)
@@ -289,6 +298,9 @@ class MainActivity : Activity() {
         handleDebugIntent(intent)
         handleDebugUpdate(intent)
         syncConsoleFace()
+        if (requestedSessionKey != null) {
+            ensureConsole().openSession(requestedSessionKey)
+        }
         handleUpdateIntent(intent)
         val consoleRequested = consoleStartsInFront(settings.consoleUrl.isNotEmpty(), launcherStart,
             requestedConsole = requestedFace)
@@ -297,6 +309,21 @@ class MainActivity : Activity() {
             returnToConsoleAfterNotes = settings.consoleUrl.isNotEmpty()
             maybeShowWhatsNew()
         } else if (consoleRequested) showConsole(animate = requestedFace == null)
+    }
+
+    private fun extractConsoleSessionKey(intent: Intent): String? {
+        val key = intent.getStringExtra(ConsoleReplyNotifications.EXTRA_SESSION_KEY)
+            ?.takeIf { ConsoleUrl.isValidSessionKey(it) }
+        if (intent.hasExtra(ConsoleReplyNotifications.EXTRA_SESSION_KEY)) {
+            intent.removeExtra(ConsoleReplyNotifications.EXTRA_SESSION_KEY)
+        }
+        return key
+    }
+
+    private fun isConsoleSessionIntent(intent: Intent): Boolean {
+        if (intent.action != ConsoleReplyNotifications.ACTION_OPEN_SESSION) return false
+        intent.action = null
+        return true
     }
 
     private fun isLauncherIntent(intent: Intent): Boolean =
@@ -317,12 +344,19 @@ class MainActivity : Activity() {
         return when (face) { "phone" -> false; "console" -> true; else -> null }
     }
 
-    private fun ensureConsole(state: Bundle? = null): ConsoleFace {
+    private fun ensureConsole(state: Bundle? = null, initialSessionKey: String? = null): ConsoleFace {
         consoleFace?.let { return it }
-        val face = ConsoleFace(this, state, ::openPhoneFromConsole, ::updateFaceNavigation) {
-            syncConsoleSettings()
-            updateFaceNavigation()
-        }
+        val face = ConsoleFace(
+            this,
+            state,
+            ::openPhoneFromConsole,
+            ::updateFaceNavigation,
+            {
+                syncConsoleSettings()
+                updateFaceNavigation()
+            },
+            initialSessionKey = initialSessionKey,
+        )
         consoleFace = face
         faces.setConsole(face.view)
         face.active = activityVisible && faces.consoleOnTop && !faces.flipping
@@ -459,6 +493,12 @@ class MainActivity : Activity() {
             ConsoleUrl.normalize(input)?.let { settings.consoleUrl = it }
             intent.removeExtra("console_url")
             syncConsoleSettings()
+            ServerService.refreshConsoleNotify(this)
+        }
+        if (intent.hasExtra("console_notify_enabled")) {
+            settings.consoleNotifyEnabled = intent.getBooleanExtra("console_notify_enabled", true)
+            intent.removeExtra("console_notify_enabled")
+            ServerService.refreshConsoleNotify(this)
         }
         var tailnetChanged = false
         intent.getStringExtra("tailnet_control_url")?.let { settings.tailnetControlUrl = it.trim(); tailnetChanged = true }
@@ -604,6 +644,7 @@ class MainActivity : Activity() {
         maybeShowWhatsNew()
         ServerService.refreshNotificationChannel(this)
         AppUpdater.refreshNotificationChannel(this)
+        ConsoleReplyNotifications.createChannel(this)
         dev.tentacle.notify.PhoneNotifications.createChannels(this)
         dev.tentacle.feed.NotificationListenerHealth.ensureBound(this, "app opened")
         val returningFromInstallPermission = AppUpdater.state is UpdateState.PermissionRequired
@@ -630,6 +671,7 @@ class MainActivity : Activity() {
             maybeShowUpdatePrompt()
         } }
         requestSubscription = requestStore.observe { runOnUiThread { refreshRequests() } }
+        consoleNotifySubscription = ConsoleNotifyStatus.observe { runOnUiThread { refreshConsoleNotify() } }
         requestRefreshActive = true
         pageHost.removeCallbacks(requestRefresh)
         pageHost.post(requestRefresh)
@@ -654,6 +696,8 @@ class MainActivity : Activity() {
         statusSubscription = null
         requestSubscription?.close()
         requestSubscription = null
+        consoleNotifySubscription?.close()
+        consoleNotifySubscription = null
         requestRefreshActive = false
         pageHost.removeCallbacks(requestRefresh)
         tokenVisible = false
@@ -1294,6 +1338,16 @@ class MainActivity : Activity() {
 
         val console = group(parent, getString(R.string.console_title))
         consoleRow = listRow(console, getString(R.string.console_url)) { openPage(PhonePage.CONSOLE) }
+        consoleNotifySwitch = switchRow(
+            console,
+            getString(R.string.console_notify_title),
+            getString(R.string.console_notify_summary),
+            settings.consoleNotifyEnabled,
+        ) { enabled ->
+            settings.consoleNotifyEnabled = enabled
+            ServerService.refreshConsoleNotify(this)
+            refresh()
+        }
 
         val service = group(parent, getString(R.string.group_service))
         portRow = listRow(service, getString(R.string.server_port), chevron = false) { changePort() }
@@ -1340,6 +1394,7 @@ class MainActivity : Activity() {
                 consoleUrlField.setText(normalized)
                 updateConsoleUrlText()
                 syncConsoleFace()
+                ServerService.refreshConsoleNotify(this)
                 refresh()
             }
         }
@@ -1350,7 +1405,11 @@ class MainActivity : Activity() {
             consoleUrlField.error = null
             updateConsoleUrlText()
             syncConsoleFace()
+            ServerService.refreshConsoleNotify(this)
             refresh()
+        }
+        consoleNotifyStatusText = text(body, "", 13f, secondary = true).apply {
+            setPadding(0, dp(12), 0, 0)
         }
     }
 
@@ -1387,6 +1446,23 @@ class MainActivity : Activity() {
 
     private fun updateConsoleUrlText() {
         consoleUrlText.text = settings.consoleUrl.ifEmpty { getString(R.string.console_not_set) }
+    }
+
+    private fun refreshConsoleNotify() {
+        if (!::consoleNotifyStatusText.isInitialized) return
+        val statusRes = when {
+            settings.consoleUrl.isEmpty() -> R.string.console_notify_status_no_url
+            !settings.consoleNotifyEnabled -> R.string.console_notify_status_off
+            !ServerStatus.value.running -> R.string.console_notify_status_needs_service
+            else -> when (ConsoleNotifyStatus.value.mode) {
+                ConsoleNotifyStatus.Mode.CONNECTED -> R.string.console_notify_status_connected
+                ConsoleNotifyStatus.Mode.CONNECTING -> R.string.console_notify_status_connecting
+                ConsoleNotifyStatus.Mode.RECONNECTING -> R.string.console_notify_status_reconnecting
+                ConsoleNotifyStatus.Mode.NEEDS_LOGIN -> R.string.console_notify_status_needs_login
+                ConsoleNotifyStatus.Mode.OFF -> R.string.console_notify_status_off
+            }
+        }
+        consoleNotifyStatusText.text = getString(R.string.console_notify_status_line, getString(statusRes))
     }
 
     private fun notifySection(body: LinearLayout) {
@@ -1944,8 +2020,10 @@ class MainActivity : Activity() {
         consoleRow.value.text = consoleHost() ?: getString(R.string.console_not_set)
         refreshShared()
         refreshNotify()
+        refreshConsoleNotify()
         updating = true
         boot.isChecked = settings.startOnBoot
+        consoleNotifySwitch.isChecked = settings.consoleNotifyEnabled
         updating = false
     }
 

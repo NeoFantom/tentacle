@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from tentacle import config
-from tentacle.console import auth, hook, outbox, procs, subagents, tmux, transcript, uploads, windows
+from tentacle.console import antigravity, auth, hook, outbox, procs, subagents, tmux, transcript, uploads, windows
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
@@ -50,6 +50,9 @@ class ConsoleConfigTests(unittest.TestCase):
             {"agent": {"background_tmux_socket": "a/b"}},
             {"agent": {"hold_s": -1}},
             {"agent": {"claude_dirs": "~/.claude"}},
+            {"agent": {"antigravity_dirs": "~/.gemini/antigravity-cli"}},
+            {"agent": {"antigravity_dir_labels": ["a"]}},
+            {"agent": {"antigravity_quota_file": 123}},
             {"agent": {"machine_id": "Office PC"}},
             {"agent": {"machine_id": "-pc"}},
             {"relay": {"legacy_machine_id": ""}},
@@ -66,6 +69,23 @@ class ConsoleConfigTests(unittest.TestCase):
         for name, mid in [("Laptop", "laptop"), ("Office-desk PC", "office-desk-pc"), ("…", "computer")]:
             self.assertEqual(config.machine_id_from(name), mid)
             self.assertRegex(mid, config.MACHINE_ID_RE)
+
+    def test_antigravity_config_options(self):
+        cfg = config.from_dict({})
+        self.assertEqual(cfg.console.agent.antigravity_dirs, [])
+        self.assertEqual(cfg.console.agent.antigravity_dir_labels, {})
+        self.assertEqual(cfg.console.agent.antigravity_quota_file, "")
+        with tempfile.TemporaryDirectory() as d:
+            ag_dir = Path(d) / "antigravity-cli"
+            ag_dir.mkdir()
+            cfg2 = config.from_dict({"console": {"agent": {
+                "antigravity_dirs": [str(ag_dir)],
+                "antigravity_dir_labels": {str(ag_dir): "agy"},
+                "antigravity_quota_file": str(Path(d) / "quota.json"),
+            }}})
+            self.assertEqual(cfg2.console.agent.ag_label_for(str(ag_dir)), "agy")
+            self.assertEqual(cfg2.console.agent.ag_label_for(str(Path(d) / ".ag-other")), "ag-other")
+            self.assertEqual(cfg2.console.agent.antigravity_quota_path, str(Path(d) / "quota.json"))
 
     def test_agent_token_sources_and_masking(self):
         with tempfile.TemporaryDirectory() as d:
@@ -594,10 +614,13 @@ class WebPageTests(unittest.TestCase):
         self.assertEqual(css.count("--os-win:"), 3)                          # light, dark (system), dark (forced)
 
     def test_strings_have_both_languages(self):
-        """The mode labels exist in English and Chinese."""
+        """The mode labels and Antigravity/context-remaining strings exist in English and Chinese."""
         js = (self.WEB / "app.js").read_text(encoding="utf-8")
-        for key in ("modeBackground", "modeWindow", "newWindowNote", "newSessionTitle"):
+        for key in ("modeBackground", "modeWindow", "newWindowNote", "newSessionTitle",
+                    "antigravity", "usageCtxLeft", "usageCtxDetail", "usageCtxTokens", "exitNoteAg"):
             self.assertEqual(js.count(f'"{key}":'), 2, key)
+        self.assertIn('t("usageCtxLeft"', js)
+        self.assertIn("u.ctxRemTokens", js)
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
@@ -662,5 +685,234 @@ class UsageTests(unittest.TestCase):
             self.assertIsNone(u["limits"][2]["left"])           # reset already passed
             self.assertTrue(u["limits"][2]["stale"])
             self.assertEqual(u["ctx"], 33)                     # context: this session's own snapshot
+            self.assertEqual(u["ctxLeft"], 67.0)
             self.assertIsNone(Usage(str(d)).for_session("x", str(Path(tmp) / "none"), now=1000))
             self.assertIsNone(Usage(str(Path(tmp) / "missing")).for_session("old", str(cfg)))
+
+    def test_antigravity_quota_groups_and_context_remaining(self):
+        from tentacle.console.usage import Usage
+        with tempfile.TemporaryDirectory() as tmp:
+            d, ag = Path(tmp) / "snaps", Path(tmp) / "ag-data"
+            d.mkdir(); ag.mkdir()
+            (d / "sess-gem.json").write_text(json.dumps({
+                "v": 1, "session_id": "sess-gem", "config_dir": str(ag), "at": 1000,
+                "agent": "antigravity", "quota_group": "gemini", "model": "Gemini 4 Argon/medium",
+                "rate_limits": {"five_hour": {"used_percentage": 16.6, "resets_at": 4600},
+                                "seven_day": {"used_percentage": 4.9, "resets_at": 87400}},
+                "quota_groups": {
+                    "gemini": {"five_hour": {"used_percentage": 16.6, "resets_at": 4600},
+                               "seven_day": {"used_percentage": 4.9, "resets_at": 87400}},
+                    "3p": {"five_hour": {"used_percentage": 72.0, "resets_at": 2800},
+                           "seven_day": {"used_percentage": 35.0, "resets_at": 173800}},
+                },
+                "context": {"used_percentage": 14.2, "remaining_percentage": 85.8,
+                            "remaining_tokens": 899259, "context_window_size": 1048576},
+            }))
+            (d / "sess-3p.json").write_text(json.dumps({
+                "v": 1, "session_id": "sess-3p", "config_dir": str(ag), "at": 995,
+                "agent": "antigravity", "quota_group": "3p", "model": "claude-opus-5-5-high",
+                "rate_limits": {"five_hour": {"used_percentage": 70.0, "resets_at": 2800},
+                                "seven_day": {"used_percentage": 30.0, "resets_at": 173800}},
+                "context": {"used_percentage": 40.0, "remaining_percentage": 60.0,
+                            "remaining_tokens": 600000, "context_window_size": 1000000},
+            }))
+            usage = Usage(str(d))
+            ug = usage.for_session("sess-gem", str(ag), now=1000, agent_kind="antigravity", model="gemini-4-neon-high")
+            self.assertEqual(ug["quotaGroup"], "gemini")
+            self.assertEqual([(x["label"], x["pct"]) for x in ug["limits"]], [("5h", 16.6), ("7d", 4.9)])
+            self.assertEqual((ug["ctx"], ug["ctxLeft"], ug["ctxRemTokens"], ug["ctxSize"]),
+                             (14.2, 85.8, 899259, 1048576))
+            # Concurrent 3p session gets 3p bucket from newest snapshot's quota_groups without mixing with gemini.
+            u3 = usage.for_session("sess-3p", str(ag), now=1000, agent_kind="antigravity", model="claude-opus-5-5-high")
+            self.assertEqual(u3["quotaGroup"], "3p")
+            self.assertEqual([(x["label"], x["pct"]) for x in u3["limits"]], [("5h", 72.0), ("7d", 35.0)])
+            self.assertEqual((u3["ctx"], u3["ctxLeft"], u3["ctxRemTokens"]), (40.0, 60.0, 600000))
+
+    def test_antigravity_fallback_quota_file_and_transcript_tokens(self):
+        from tentacle.console.usage import Usage
+        with tempfile.TemporaryDirectory() as tmp:
+            ag = Path(tmp) / "ag-data"
+            ag.mkdir()
+            qfile = Path(tmp) / "quota.json"
+            qfile.write_text(json.dumps({
+                "v": 1, "fetched_at": 980,
+                "buckets": {
+                    "gemini-5h": {"used_percentage": 12.0, "resets_at": 4580},
+                    "gemini-weekly": {"used_percentage": 3.0, "resets_at": 87380},
+                    "3p-5h": {"used_percentage": 55.0, "resets_at": 3000},
+                    "3p-weekly": {"used_percentage": 20.0, "resets_at": 173800},
+                },
+            }))
+            usage = Usage("", str(qfile))
+            u = usage.for_session("brand-new", str(ag), now=1000, agent_kind="antigravity",
+                                  model="gemini-4-neon-high", context_tokens=262144)
+            self.assertEqual(u["quotaGroup"], "gemini")
+            self.assertEqual([(x["label"], x["pct"]) for x in u["limits"]], [("5h", 12.0), ("7d", 3.0)])
+            self.assertEqual((u["ctx"], u["ctxLeft"], u["ctxRemTokens"], u["ctxSize"]),
+                             (25.0, 75.0, 1048576 - 262144, 1048576))
+            u3 = usage.for_session("brand-new-3p", str(ag), now=1000, agent_kind="antigravity",
+                                   model="claude-opus-5-5-high", context_tokens=200000)
+            self.assertEqual(u3["quotaGroup"], "3p")
+            self.assertEqual([(x["label"], x["pct"]) for x in u3["limits"]], [("5h", 55.0), ("7d", 20.0)])
+            self.assertEqual((u3["ctx"], u3["ctxLeft"], u3["ctxRemTokens"], u3["ctxSize"]),
+                             (20.0, 80.0, 800000, 1000000))
+
+
+class AntigravityTests(unittest.TestCase):
+    def _make_db(self, ag_dir: Path, rows: list[tuple]) -> Path:
+        import sqlite3
+        db = ag_dir / "conversation_summaries.db"
+        conn = sqlite3.connect(str(db))
+        conn.execute("""
+            CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY,
+                title text NOT NULL DEFAULT "",
+                preview text NOT NULL DEFAULT "",
+                step_count integer NOT NULL DEFAULT 0,
+                last_modified_time datetime NOT NULL DEFAULT "",
+                workspace_uris text NOT NULL DEFAULT "[]",
+                status text NOT NULL DEFAULT "",
+                source text NOT NULL DEFAULT "",
+                project_id text NOT NULL DEFAULT "",
+                agent_name text NOT NULL DEFAULT "",
+                parent_conversation_id text NOT NULL DEFAULT "",
+                nesting_depth integer NOT NULL DEFAULT 0,
+                not_fully_idle numeric NOT NULL DEFAULT 0,
+                killed numeric NOT NULL DEFAULT 0,
+                last_user_input_time datetime NOT NULL DEFAULT ""
+            )
+        """)
+        conn.executemany(
+            "INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, "
+            "workspace_uris, status, agent_name, parent_conversation_id, nesting_depth, not_fully_idle, "
+            "killed, last_user_input_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
+        conn.commit()
+        conn.close()
+        return db
+
+    def test_discover_processes_from_fake_proc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ag_dir = root / "ag"
+            presence = ag_dir / "presence"
+            presence.mkdir(parents=True)
+            lock1 = presence / "11111111-aaaa-bbbb-cccc-000000000001.lock"
+            lock2 = presence / "22222222-aaaa-bbbb-cccc-000000000002.lock"
+            lock1.write_text("")
+            lock2.write_text("")
+            cwd1 = root / "proj1"
+            cwd1.mkdir()
+            proc = root / "proc"
+
+            def add_proc(pid: int, comm: str, cmdline: bytes, start: str, lock: Path | None, cwd: Path):
+                p = proc / str(pid)
+                (p / "fd").mkdir(parents=True)
+                (p / "comm").write_text(comm + "\n")
+                (p / "cmdline").write_bytes(cmdline)
+                # /proc/<pid>/stat: pid (comm) state + 18 fields + starttime (index 19 after ') ')
+                (p / "stat").write_text(f"{pid} ({comm}) S " + " ".join(["0"] * 18) + f" {start} 0\n")
+                os.symlink(str(cwd), str(p / "cwd"))
+                if lock is not None:
+                    os.symlink(str(lock), str(p / "fd" / "7"))
+
+            add_proc(101, "agy", b"/usr/local/bin/agy\0", "55555", lock1, cwd1)
+            add_proc(102, "node", b"/opt/bin/agy\0--resume\0", "66666", lock2, cwd1)
+            add_proc(103, "python3", b"python3\0script.py\0", "77777", lock1, cwd1)
+            add_proc(104, "agy", b"agy\0", "88888", None, cwd1)
+
+            found = {x["pid"]: x for x in antigravity.discover_processes([str(ag_dir)], proc_root=str(proc))}
+            self.assertEqual(set(found), {101, 102})
+            self.assertEqual(found[101]["sid"], "11111111-aaaa-bbbb-cccc-000000000001")
+            self.assertEqual(found[101]["procStart"], "55555")
+            self.assertEqual(found[101]["cwdFallback"], str(cwd1))
+            self.assertEqual(found[102]["sid"], "22222222-aaaa-bbbb-cccc-000000000002")
+
+    def test_summaries_and_subagents_sqlite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ag_dir = Path(tmp) / "ag"
+            ag_dir.mkdir()
+            ws = Path(tmp) / "my work"
+            ws.mkdir()
+            parent = "aaaa1111-2222-3333-4444-555566667777"
+            child_run = "bbbb1111-2222-3333-4444-555566667777"
+            child_done = "cccc1111-2222-3333-4444-555566667777"
+            self._make_db(ag_dir, [
+                (parent, "Build feature", "preview", "2026-12-09 04:07:47.180015246+00:00",
+                 json.dumps([f"file://{str(ws).replace(' ', '%20')}"]),
+                 "CASCADE_RUN_STATUS_RUNNING", "", "", 0, 1, 0, "2026-12-09 04:00:00+00:00"),
+                (child_run, "Run unit tests", "fallback", "2026-12-09 04:07:45.123456789+00:00",
+                 "[]", "CASCADE_RUN_STATUS_RUNNING", "self", parent, 1, 1, 0, "2026-12-09 04:05:00+00:00"),
+                (child_done, "Audit docs", "All checked.", "2026-12-09 04:06:00+00:00",
+                 "[]", "CASCADE_RUN_STATUS_IDLE", "research", parent, 1, 0, 1, "2026-12-09 04:01:00+00:00"),
+            ])
+            # Write child_run transcript so live tool activity is extracted.
+            clog = ag_dir / "brain" / child_run / ".system_generated" / "logs"
+            clog.mkdir(parents=True)
+            (clog / "transcript.jsonl").write_text(
+                _line({"type": "USER_INPUT", "created_at": "2026-12-09T04:05:00Z", "content": "run tests"})
+                + _line({"type": "PLANNER_RESPONSE", "created_at": "2026-12-09T04:07:40Z",
+                         "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest -q", "toolSummary": "Run tests"}}]})
+            )
+            sums = antigravity.read_summaries(str(ag_dir), [parent])
+            self.assertEqual(sums[parent]["title"], "Build feature")
+            self.assertEqual(sums[parent]["status"], "busy")
+            self.assertEqual(sums[parent]["cwd"], str(ws))
+            self.assertIsNotNone(sums[parent]["statusAt"])
+            self.assertIsNone(antigravity.parse_ts_ms("0001-01-01 00:00:00+00:00"))
+
+            sc = antigravity.AgSubagentScanner()
+            subs = sc.scan(str(ag_dir), parent)
+            self.assertEqual([s["id"] for s in subs], [child_run, child_done])
+            self.assertTrue(subs[0]["running"])
+            self.assertEqual(subs[0]["activity"], "run_command: Run tests")
+            self.assertEqual(subs[0]["description"], "Run unit tests")
+            self.assertFalse(subs[1]["running"])
+            self.assertEqual(subs[1]["activity"], "All checked.")
+            self.assertEqual(sc.scan(str(Path(tmp) / "missing"), parent), [])
+
+    def test_ag_transcript_incremental_parse_page_and_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "transcript.jsonl"
+            p.write_text(
+                _line({"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-09T08:00:00Z",
+                       "content": "<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>\n<USER_REQUEST>\nFix the parser\n</USER_REQUEST>"})
+                + _line({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-09T08:00:02Z",
+                         "model": "gemini-4-neon-high", "input_tokens": 5000, "cache_read_tokens": 200000,
+                         "thinking": "secret chain of thought", "content": "Checking files.",
+                         "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls -la", "toolSummary": "List files"}}]})
+                + _line({"step_index": 2, "type": "GENERIC", "created_at": "2026-12-09T08:00:03Z", "status": "DONE",
+                         "content": "Created At: 2026-12-09T08:00:03Z\nCompleted At: 2026-12-09T08:00:03Z\nCommand exited with code 1.\nboom"})
+                + _line({"step_index": 3, "type": "ERROR_MESSAGE", "created_at": "2026-12-09T08:00:04Z",
+                         "error": "rate limit"})
+                + _line({"step_index": 4, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-09T08:00:05Z",
+                         "content": 'Task id "abc/task-1" finished with result:\nCommand exited with code 0.'})
+                + _line({"step_index": 5, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-09T08:00:05Z",
+                         "content": "Internal prompt without markers"})
+                + '{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "Done!'
+            )
+            tr = antigravity.AgTranscript(str(p))
+            ev = tr.read_new()
+            self.assertEqual([e["k"] for e in ev], ["prompt", "text", "tool", "result", "notice", "task"])
+            self.assertEqual(ev[0]["text"], "Fix the parser")
+            self.assertEqual(ev[1]["text"], "Checking files.")
+            self.assertEqual((ev[2]["name"], ev[2]["summary"]), ("run_command", "List files"))
+            self.assertEqual(ev[3]["id"], ev[2]["id"])
+            self.assertTrue(ev[3]["err"])
+            self.assertTrue(ev[3]["text"].startswith("Command exited with code 1."))
+            self.assertIn("rate limit", ev[4]["text"])
+            self.assertIn("abc/task-1", ev[5]["text"])
+            self.assertEqual(tr.latest_model, "gemini-4-neon-high")
+            self.assertEqual(tr.latest_context_tokens, 205000)
+            self.assertEqual(tr.last_prompt(), "Fix the parser")
+            with p.open("a") as f:
+                f.write('", "created_at": "2026-12-09T08:00:06Z"}\n')
+            ev2 = tr.read_new()
+            self.assertEqual([(e["k"], e["text"]) for e in ev2], [("text", "Done!")])
+            page, more = tr.page(None, 5)
+            self.assertFalse(more)
+            self.assertNotIn("input", page[2])
+            self.assertNotIn("text", page[3])
+            self.assertIn("input", tr.detail([2])[0])
+            self.assertIn("boom", tr.detail([3])[0]["text"])

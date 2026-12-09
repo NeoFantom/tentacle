@@ -187,6 +187,21 @@
     <string name="console_file_unavailable">No app is available to choose this file.</string>
     <string name="console_browser_unavailable">No browser is available to open this link.</string>
     <string name="console_open_error">The console could not be opened.</string>
+    <string name="console_notify_title">Reply notifications</string>
+    <string name="console_notify_summary">Notify when a console session finishes replying. Runs in the background while the file service is on and you are signed in to the console.</string>
+    <string name="console_notify_status_line">Background reply notifications: %1$s</string>
+    <string name="console_notify_status_no_url">set a console address first</string>
+    <string name="console_notify_status_off">off</string>
+    <string name="console_notify_status_needs_service">start the file service to receive notifications in the background</string>
+    <string name="console_notify_status_needs_login">open the Console and sign in first</string>
+    <string name="console_notify_status_connecting">connecting…</string>
+    <string name="console_notify_status_connected">listening in the background</string>
+    <string name="console_notify_status_reconnecting">reconnecting…</string>
+    <string name="console_reply_channel">Console replies</string>
+    <string name="console_reply_channel_desc">Alerts when an AI session in the console finishes replying.</string>
+    <string name="console_reply_fallback">Reply finished</string>
+    <string name="console_reply_group_title">Console replies</string>
+    <string name="console_reply_group_text">%1$d sessions replied</string>
 
     <!-- Settings -->
     <string name="settings">Settings</string>

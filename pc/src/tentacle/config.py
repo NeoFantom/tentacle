@@ -269,6 +269,9 @@ class ConsoleAgentConfig:
     codex_dirs: list[str] = field(default_factory=lambda: ["~/.codex"])
     claude_dirs: list[str] = field(default_factory=lambda: ["~/.claude"])
     claude_dir_labels: dict[str, str] = field(default_factory=dict)   # e.g. {"~/.claude-work" = "work"}
+    antigravity_dirs: list[str] = field(default_factory=list)         # e.g. ["~/.gemini/antigravity-cli"]
+    antigravity_dir_labels: dict[str, str] = field(default_factory=dict)  # e.g. {"~/.gemini/antigravity-cli" = "agy"}
+    antigravity_quota_file: str = ""   # optional cached 4-bucket Antigravity quota JSON
     launch_shell: list[str] = field(default_factory=lambda: ["bash", "-ic"])
     launch: list[Any] = field(default_factory=lambda: [ConsoleLaunch("claude", "claude")])
     dir_roots: list[str] = field(default_factory=list)
@@ -277,23 +280,28 @@ class ConsoleAgentConfig:
     window_command: list[str] = field(default_factory=list)   # opens a terminal window; {cwd} {script} {command}
     upload_dir: str = ""            # empty = <storage.data_dir>/console-uploads
     usage_dir: str = ""             # status-line usage snapshots, one <session id>.json each; empty = no usage bars
+    tab_titles_command: list[str] = field(default_factory=list)  # optional terminal-tab snapshot adapter
+    title_command: list[str] = field(default_factory=list)       # optional short-title generator (JSON stdin)
     hold_s: float = 5
 
     def __post_init__(self) -> None:
         where = "console.agent"
         _check_str_fields(self, where, ("relay_url", "display_name", "machine_id", "token", "token_file",
-                                        "token_env", "background_tmux_socket", "upload_dir", "usage_dir"))
+                                        "token_env", "background_tmux_socket", "upload_dir", "usage_dir",
+                                        "antigravity_quota_file"))
         if self.machine_id:
             _check_machine_id(self.machine_id, where, "machine_id")
         if not isinstance(self.use_system_proxy, bool):
             raise ConfigError(f"[{where}] use_system_proxy must be true or false")
-        for name in ("claude_dirs", "codex_dirs", "dir_roots"):
+        for name in ("claude_dirs", "codex_dirs", "antigravity_dirs", "dir_roots"):
             value = getattr(self, name)
             if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
                 raise ConfigError(f"[{where}] {name} must be an array of non-empty strings")
-        if (not isinstance(self.claude_dir_labels, dict)
-                or not all(isinstance(k, str) and isinstance(v, str) for k, v in self.claude_dir_labels.items())):
-            raise ConfigError(f"[{where}] claude_dir_labels must be a table of strings")
+        for name in ("claude_dir_labels", "antigravity_dir_labels"):
+            value = getattr(self, name)
+            if (not isinstance(value, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
+                raise ConfigError(f"[{where}] {name} must be a table of strings")
         if (not isinstance(self.launch_shell, list) or not self.launch_shell
                 or not all(isinstance(x, str) and x for x in self.launch_shell)):
             raise ConfigError(f"[{where}] launch_shell must be a non-empty array of non-empty strings")
@@ -312,6 +320,10 @@ class ConsoleAgentConfig:
         self.launch = items
         if not isinstance(self.window_command, list) or not all(isinstance(x, str) for x in self.window_command):
             raise ConfigError(f"[{where}] window_command must be an array of strings")
+        for name in ("tab_titles_command", "title_command"):
+            value = getattr(self, name)
+            if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+                raise ConfigError(f"[{where}] {name} must be an array of non-empty strings")
         if self.window_command and not any(
                 k in x for x in self.window_command for k in ("{script}", "{command}")):
             raise ConfigError(f"[{where}] window_command must contain {{script}} or {{command}}")
@@ -330,6 +342,10 @@ class ConsoleAgentConfig:
     def claude_dir_patterns(self) -> list[str]:
         return [_expand(p) for p in self.claude_dirs]
 
+    @property
+    def antigravity_dir_patterns(self) -> list[str]:
+        return [_expand(p) for p in self.antigravity_dirs]
+
     def label_for(self, claude_dir: str) -> str:
         """Display name of a Claude config dir: its configured label, else its name without the dot."""
         real = os.path.realpath(claude_dir)
@@ -338,9 +354,21 @@ class ConsoleAgentConfig:
                 return v
         return os.path.basename(claude_dir.rstrip("/")).lstrip(".") or claude_dir
 
+    def ag_label_for(self, ag_dir: str) -> str:
+        """Display name of an Antigravity data dir: its configured label, else its basename without leading dot."""
+        real = os.path.realpath(ag_dir)
+        for k, v in self.antigravity_dir_labels.items():
+            if os.path.realpath(_expand(k)) == real:
+                return v
+        return os.path.basename(ag_dir.rstrip("/")).lstrip(".") or ag_dir
+
     @property
     def usage_path(self) -> str:
         return _expand(self.usage_dir)
+
+    @property
+    def antigravity_quota_path(self) -> str:
+        return _expand(self.antigravity_quota_file)
 
     @property
     def dir_root_paths(self) -> list[str]:

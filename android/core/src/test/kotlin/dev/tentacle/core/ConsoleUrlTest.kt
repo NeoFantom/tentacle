@@ -55,4 +55,56 @@ class ConsoleUrlTest {
         assertFalse(ConsoleUrl.sameOrigin("https://user@example.com/", "https://example.com/"))
         assertFalse(ConsoleUrl.sameOrigin("not a URL", "https://example.com/"))
     }
+
+    @Test
+    fun `webSocketUrl and origin derive relay endpoints cleanly`() {
+        assertEquals("wss://example.com/cc/ws", ConsoleUrl.webSocketUrl("https://example.com/cc/"))
+        assertEquals("wss://example.com/cc/ws", ConsoleUrl.webSocketUrl("https://example.com/cc"))
+        assertEquals("wss://example.com/cc/ws", ConsoleUrl.webSocketUrl("https://example.com/cc/index.html?x=1#s/a:1"))
+        assertEquals("wss://example.com/ws", ConsoleUrl.webSocketUrl("https://example.com"))
+        assertEquals("ws://192.0.2.10:9876/ws", ConsoleUrl.webSocketUrl("http://192.0.2.10:9876/"))
+        assertEquals("wss://[2001:db8::1]/console/ws", ConsoleUrl.webSocketUrl("https://[2001:db8::1]:443/console/"))
+        assertNull(ConsoleUrl.webSocketUrl(""))
+        assertNull(ConsoleUrl.webSocketUrl("ftp://example.com/"))
+
+        assertEquals("https://example.com", ConsoleUrl.origin("https://example.com/cc/"))
+        assertEquals("https://example.com", ConsoleUrl.origin("https://example.com:443/cc/"))
+        assertEquals("http://192.0.2.10:9876", ConsoleUrl.origin("http://192.0.2.10:9876/console/"))
+        assertEquals("http://example.com", ConsoleUrl.origin("http://example.com:80/"))
+        assertEquals("https://[2001:db8::1]:8443", ConsoleUrl.origin("https://[2001:db8::1]:8443/cc/"))
+    }
+
+    @Test
+    fun `sessionUrl and sessionKeyFromUrl round trip valid keys`() {
+        assertEquals(
+            "https://example.com/cc/#s/workstation:12345",
+            ConsoleUrl.sessionUrl("https://example.com/cc/", "workstation:12345"),
+        )
+        assertEquals(
+            "https://example.com/cc/#s/workstation:12345",
+            ConsoleUrl.sessionUrl("https://example.com/cc?old=1#s/other:1", "workstation:12345"),
+        )
+        assertNull(ConsoleUrl.sessionUrl("https://example.com/cc/", ""))
+        assertNull(ConsoleUrl.sessionUrl("https://example.com/cc/", "bad key/with#chars"))
+
+        assertEquals(
+            "workstation:12345",
+            ConsoleUrl.sessionKeyFromUrl(
+                "https://example.com/cc/",
+                "https://example.com/cc/#s/workstation:12345",
+            ),
+        )
+        assertNull(
+            ConsoleUrl.sessionKeyFromUrl(
+                "https://example.com/cc/",
+                "https://other.example.com/cc/#s/workstation:12345",
+            ),
+        )
+        assertNull(
+            ConsoleUrl.sessionKeyFromUrl(
+                "https://example.com/cc/",
+                "https://example.com/cc/#other",
+            ),
+        )
+    }
 }

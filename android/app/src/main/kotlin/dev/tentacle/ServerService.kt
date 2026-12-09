@@ -19,6 +19,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import dev.tentacle.console.ConsoleNotifyManager
+import dev.tentacle.console.ConsoleReplyNotifications
 import dev.tentacle.core.FileApi
 import dev.tentacle.core.HttpServer
 import dev.tentacle.core.PingInfo
@@ -34,6 +36,7 @@ class ServerService : Service() {
     private var tunnelSubscription: AutoCloseable? = null
     private var tailnet: TailnetManager? = null
     private var tailnetSubscription: AutoCloseable? = null
+    private var consoleNotify: ConsoleNotifyManager? = null
     private val listenerCheck = object : Runnable {
         override fun run() {
             dev.tentacle.feed.NotificationListenerHealth.ensureBound(this@ServerService, "periodic check")
@@ -62,6 +65,7 @@ class ServerService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.file_channel), NotificationManager.IMPORTANCE_LOW),
         )
+        ConsoleReplyNotifications.createChannel(this)
         AppUpdater.initialize(this)
         handler.postDelayed(updateCheck, 12 * 60 * 60 * 1000L)
         handler.postDelayed(listenerCheck, LISTENER_CHECK_MS)
@@ -140,6 +144,11 @@ class ServerService : Service() {
             if (tailnet == null) {
                 tailnet = TailnetManager(this, settings).also { it.start(settings.port) }
             }
+            if (consoleNotify == null) {
+                consoleNotify = ConsoleNotifyManager(this, settings).also { it.refresh() }
+            } else if (intent?.action == ACTION_REFRESH_CONSOLE_NOTIFY) {
+                consoleNotify?.refresh()
+            }
             if (intent?.action == ACTION_TRUST_HOST) tunnel?.trustNewHostKey()
             if (intent?.action == ACTION_TAILNET_LOGIN) tailnet?.login()
             if (intent?.action == ACTION_TAILNET_LOGOUT) tailnet?.logout()
@@ -167,6 +176,9 @@ class ServerService : Service() {
                 refresh("link properties changed")
             private fun refresh(event: String) {
                 AppLog.append("Network $event")
+                if (event == "available" || event == "link properties changed") {
+                    consoleNotify?.onNetworkAvailable()
+                }
                 handler.post { if (server?.isRunning == true) updateNotification() }
             }
         }
@@ -231,6 +243,8 @@ class ServerService : Service() {
     }
 
     private fun stopServer() {
+        consoleNotify?.close()
+        consoleNotify = null
         tunnel?.close()
         tunnel = null
         tailnet?.close()
@@ -266,6 +280,7 @@ class ServerService : Service() {
         private const val ACTION_RESTART = "dev.tentacle.RESTART"
         private const val ACTION_TAILNET_LOGIN = "dev.tentacle.TAILNET_LOGIN"
         private const val ACTION_TAILNET_LOGOUT = "dev.tentacle.TAILNET_LOGOUT"
+        private const val ACTION_REFRESH_CONSOLE_NOTIFY = "dev.tentacle.REFRESH_CONSOLE_NOTIFY"
         private const val CHANNEL = "file_server"
         private const val NOTIFICATION_ID = 1
         private const val LISTENER_CHECK_MS = 10 * 60 * 1000L
@@ -298,6 +313,15 @@ class ServerService : Service() {
         fun tailnetLogout(context: Context) {
             if (ServerStatus.value.running) context.startForegroundService(
                 Intent(context, ServerService::class.java).setAction(ACTION_TAILNET_LOGOUT))
+        }
+
+        fun refreshConsoleNotify(context: Context) {
+            if (ServerStatus.value.running) {
+                runCatching {
+                    context.startForegroundService(
+                        Intent(context, ServerService::class.java).setAction(ACTION_REFRESH_CONSOLE_NOTIFY))
+                }
+            }
         }
 
         fun stop(context: Context) { context.stopService(Intent(context, ServerService::class.java)) }

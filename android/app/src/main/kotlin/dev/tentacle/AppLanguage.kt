@@ -31,5 +31,6 @@ object AppLanguage {
         }
         ServerService.refreshNotificationChannel(context.applicationContext)
         dev.tentacle.update.AppUpdater.refreshNotificationChannel(context.applicationContext)
+        dev.tentacle.console.ConsoleReplyNotifications.createChannel(context.applicationContext)
     }
 }
